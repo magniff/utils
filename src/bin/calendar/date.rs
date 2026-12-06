@@ -35,7 +35,7 @@ const WEEKDAYS: [&str; 7] = [
     "Sunday",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date {
     pub year: i32,
     /// 1 – 12.
@@ -132,6 +132,17 @@ impl Date {
 
     pub fn weekday_name(self) -> &'static str {
         WEEKDAYS[self.weekday() as usize]
+    }
+}
+
+impl Date {
+    /// The inverse of the `Display` form: `2026-12-06`.
+    pub fn parse(s: &str) -> Option<Date> {
+        let mut parts = s.splitn(3, '-');
+        let year = parts.next()?.parse().ok()?;
+        let month = parts.next()?.parse().ok()?;
+        let day = parts.next()?.parse().ok()?;
+        Date::new(year, month, day)
     }
 }
 
@@ -269,5 +280,8 @@ mod tests {
         assert_eq!(relative(t, d(2027, 1, 1)), "in 26 days");
         assert_eq!(relative(t, d(2026, 11, 30)), "6 days ago");
         assert_eq!(d(2026, 1, 2).to_string(), "2026-01-02");
+        assert_eq!(Date::parse("2026-01-02"), Some(d(2026, 1, 2)));
+        assert_eq!(Date::parse("2026-02-30"), None);
+        assert_eq!(Date::parse("nope"), None);
     }
 }

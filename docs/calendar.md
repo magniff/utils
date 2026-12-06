@@ -1,6 +1,6 @@
 # calendar
 
-A month view for the waybar clock: click the clock and it opens in the middle of the screen, in the same look
+A month view with todos for the waybar clock: click the clock and it opens in the middle of the screen, in the same look
 as [airhub](airhub.md), [soundmanager](soundmanager.md) and [screencast](screencast.md). It replaces
 gsimplecal.
 
@@ -12,7 +12,12 @@ gsimplecal.
    49   30   1   2   3   4   5  [6]
    50    7   8   9  10  11  12  13
    …
- Sun 6 Dec · week 49 · day 340 of 365 · today
+ Todo · Sun 6 Dec · 2 open              ↶ open on Tue 1 Dec
+ ▢ Buy milk
+ ▢ Call the plumber
+ ■ Renew passport                                  (done)
+ [ Add a todo for Sun 6 Dec…                              ]
+ week 49 · day 340 of 365 · today
 ```
 
 ## Features
@@ -25,6 +30,16 @@ gsimplecal.
 - **Keyboard**: ←→ a day, ↑↓ a week, PgUp/PgDn (or `[` `]`, or the wheel, or the ‹ › arrows) a month,
   Shift+PgUp/PgDn (or `{` `}`) a year, Home (or `t`, or a click on the month) back to today, Esc or a
   click outside to close. Following today carries on past midnight.
+- **Todos for each day**, under the month. A dot under a day's number shows it has todos open (red once
+  the day is past, faint when they're all done), and "↶ open on …" in the corner jumps to the last day
+  before today with one left open. `a` (or Tab, Enter, or a click) goes to the entry: Enter adds a todo
+  to the selected day, ↑↓ pick one, Space ticks it off, Del removes it (with the entry empty), Alt+arrows
+  still move the day, Esc clears the entry and then goes back to the grid. With the mouse, a click on a
+  todo ticks it and a click on its × removes it.
+
+  The todos are kept in a SQLite database, `$XDG_DATA_HOME/calendar/todos.db` (`~/.local/share/…`;
+  `--db <file>` for another), one `todos` table (`id`, `day` as `2026-12-06`, `text`, `done`,
+  `created`), so `sqlite3` reads and writes them too. The panel keeps one width whatever day is picked.
 
 ## Install
 
