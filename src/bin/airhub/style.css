@@ -1,0 +1,350 @@
+/*
+ * airhub's own rules, loaded on top of the shared theme (see the top of
+ * `airhub --dump-css`, which prints both).
+ *
+ * Widget tree (CSS node name, then classes):
+ *
+ *   window.app.airhub › box.backdrop
+ *   └─ overlay.root            (+ .busy while working, .prompting on the prompt
+ *      │                          page, .sharing while sharing, .off while the
+ *      │                          visible tab's radio is off)
+ *      ├─ box.body
+ *      │  ├─ box.header
+ *      │  │  ├─ box.tabs
+ *      │  │  │  └─ button.tab × 2  (.wifi / .bluetooth; + .active, .connected,
+ *      │  │  │     │                  .off, .unavailable)
+ *      │  │  │     └─ box
+ *      │  │  │        ├─ box.indicator
+ *      │  │  │        └─ label.label
+ *      │  │  ├─ label.detail        "iwd" / adapter name
+ *      │  │  ├─ button.rescan       "↻" (+ .scanning while a scan runs; hidden
+ *      │  │  │                        while the radio is off)
+ *      │  │  └─ label.power         "on" / "off" (+ .on / .off)
+ *      │  ├─ stack
+ *      │  │  ├─ box.list-page
+ *      │  │  │  ├─ entry.search
+ *      │  │  │  └─ stack            (one page per tab)
+ *      │  │  │     └─ scrolledwindow.items (+ .networks / .devices)
+ *      │  │  │        └─ list.items (+ .networks / .devices)
+ *      │  │  │           ├─ label.empty   (shown when nothing is listed)
+ *      │  │  │           └─ row.item      (+ .connecting while being connected)
+ *      │  │  │              │  Wi-Fi:      .network (+ .connected, .saved, .secured)
+ *      │  │  │              │  Bluetooth:  .device  (+ .connected, .paired, .trusted)
+ *      │  │  │              └─ box.content
+ *      │  │  │                 ├─ box.indicator
+ *      │  │  │                 ├─ label.name
+ *      │  │  │                 ├─ label.tag.progress   "connecting…" / "pairing…"
+ *      │  │  │                 │  Wi-Fi:
+ *      │  │  │                 ├─ label.tag.saved
+ *      │  │  │                 ├─ label.tag.security   (+ .wep, .wpa, .enterprise, .unknown)
+ *      │  │  │                 ├─ button.share         (saved networks only)
+ *      │  │  │                 │  Bluetooth:
+ *      │  │  │                 ├─ label.tag.kind       "headset", "mouse", …
+ *      │  │  │                 ├─ label.tag.paired
+ *      │  │  │                 ├─ label.tag.battery    (+ .low at ≤ 20%)
+ *      │  │  │                 └─ box.signal (+ .strong/.medium/.weak, .level-0 … .level-4)
+ *      │  │  │                    └─ box.bar × 4 (+ .filled)
+ *      │  │  └─ box.prompt
+ *      │  │     ├─ label.title
+ *      │  │     ├─ label.subtitle
+ *      │  │     ├─ label.code       Bluetooth passkey to compare / type
+ *      │  │     ├─ entry.password   Wi-Fi passphrase
+ *      │  │     ├─ entry.pin        Bluetooth PIN / passkey
+ *      │  │     ├─ label.error
+ *      │  │     └─ label.hint
+ *      │  └─ label.status
+ *      └─ box.share-backdrop      (the Wi-Fi share modal, drawn over box.body)
+ *         └─ box.share-card
+ *            ├─ label.title
+ *            ├─ drawingarea.qr    (modules drawn in `color` on `background`;
+ *            │                     padding is the QR quiet zone)
+ *            ├─ label.hint
+ *            ├─ label.secret      (+ .open for networks without a password)
+ *            └─ label.hint.close
+ *
+ */
+
+/* The share modal covers the whole panel, so the padding is on .body. */
+.root {
+  padding: 0;
+  min-width: 460px;
+  min-height: 560px;
+}
+
+.body {
+  padding: 16px;
+}
+
+/* ── header: tabs, detail, rescan, power ────────────────── */
+
+/* The tabs form one segmented pill. */
+.tabs {
+  background: @surface;
+  border: 1px solid @border;
+  border-radius: 9px;
+  padding: 2px;
+}
+
+button.tab {
+  background: transparent;
+  color: @subtle;
+  border: none;
+  border-radius: 7px;
+  box-shadow: none;
+  padding: 4px 12px;
+  min-height: 0;
+  font-weight: bold;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+
+button.tab:hover {
+  color: @fg;
+}
+
+button.tab.active {
+  background: alpha(@accent, 0.16);
+  box-shadow: inset 0 0 0 1px alpha(@accent, 0.45);
+  color: @bright;
+}
+
+button.tab.unavailable {
+  color: @dim;
+}
+
+/* A dot on each tab: lit while that radio has a connection. */
+button.tab .indicator {
+  min-width: 6px;
+  min-height: 6px;
+  margin-right: 7px;
+  border-radius: 99px;
+  background: @dim;
+}
+
+button.tab.connected .indicator {
+  background: @accent;
+  box-shadow: 0 0 5px alpha(@accent, 0.6);
+}
+
+button.tab.off .indicator {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px @subtle;
+}
+
+.header .detail {
+  color: @subtle;
+  font-size: 12px;
+  margin: 0 10px;
+}
+
+button.rescan {
+  background: transparent;
+  color: @subtle;
+  border: none;
+  box-shadow: none;
+  border-radius: 99px;
+  padding: 0 6px;
+  margin-right: 6px;
+  min-height: 0;
+  min-width: 0;
+  font-size: 13px;
+  transition: color 120ms ease-out, opacity 120ms ease-out;
+}
+
+button.rescan:hover {
+  color: @fg;
+}
+
+button.rescan.scanning {
+  color: @accent;
+  opacity: 0.7;
+}
+
+.header .power {
+  font-size: 11px;
+  font-weight: bold;
+  padding: 1px 8px;
+  border-radius: 99px;
+}
+
+.header .power.on {
+  color: @accent;
+  box-shadow: inset 0 0 0 1px alpha(@accent, 0.6);
+}
+
+.header .power.off {
+  color: @subtle;
+  box-shadow: inset 0 0 0 1px @border;
+}
+
+/* ── lists ──────────────────────────────────────────────── */
+
+.item.connected .indicator {
+  background: @accent;
+  box-shadow: 0 0 6px alpha(@accent, 0.6);
+}
+
+.item.connected .name {
+  color: @bright;
+  font-weight: bold;
+}
+
+/* The row being connected: a pulsing indicator. */
+.item.connecting .indicator {
+  background: @warn;
+  animation: pulse 0.7s ease-in-out infinite alternate;
+}
+
+.item .tag.progress {
+  color: @warn;
+}
+
+.item .tag.saved,
+.item .tag.paired {
+  color: @accent;
+}
+
+.item .tag.battery {
+  color: @fg;
+}
+
+.item .tag.battery.low {
+  color: @bad;
+}
+
+.item button.share {
+  background: transparent;
+  color: @subtle;
+  border: 1px solid @border;
+  border-radius: 6px;
+  box-shadow: none;
+  padding: 0 7px;
+  min-height: 18px;
+  margin-left: 10px;
+  font-size: 11px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+row.item:hover button.share,
+row.item:selected button.share {
+  opacity: 1;
+}
+
+.item button.share:hover {
+  color: @accent;
+  border-color: @accent;
+}
+
+/* Signal meter: four bars of increasing height. */
+.signal {
+  margin-left: 12px;
+}
+
+.signal .bar {
+  min-width: 4px;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: @dim;
+}
+
+.signal .bar:nth-child(1) { min-height: 4px; }
+.signal .bar:nth-child(2) { min-height: 7px; }
+.signal .bar:nth-child(3) { min-height: 10px; }
+.signal .bar:nth-child(4) { min-height: 13px; }
+
+.signal.strong .bar.filled { background: @fg; }
+.signal.medium .bar.filled { background: @warn; }
+.signal.weak   .bar.filled { background: @bad; }
+
+/* ── prompt ─────────────────────────────────────────────── */
+
+.prompt .title {
+  color: @bright;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.prompt .code {
+  color: @accent;
+  font-size: 34px;
+  font-weight: bold;
+  letter-spacing: 6px;
+  margin: 6px 0 16px 0;
+}
+
+.prompt entry.password,
+.prompt entry.pin {
+  margin-bottom: 10px;
+}
+
+.prompt .error {
+  color: @bad;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.prompt .hint {
+  color: @subtle;
+  font-size: 12px;
+}
+
+/* ── status line ────────────────────────────────────────── */
+
+.root.busy .status {
+  color: @accent;
+}
+
+/* ── share modal ────────────────────────────────────────── */
+
+.share-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 11px;
+}
+
+.share-card {
+  background: #121216;
+  border: 1px solid @border;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  padding: 18px 22px;
+}
+
+.share-card .title {
+  color: @bright;
+  font-size: 16px;
+  font-weight: bold;
+  margin-bottom: 14px;
+}
+
+/* Dark-on-light scans most reliably; keep the padding (quiet zone). */
+.share-card .qr {
+  color: #0a0a0e;
+  background: #ffffff;
+  padding: 14px;
+  border-radius: 8px;
+  min-width: 232px;
+  min-height: 232px;
+  margin-bottom: 12px;
+}
+
+.share-card .hint {
+  color: @subtle;
+  font-size: 12px;
+}
+
+/* The passphrase stays blurred until you hover it. */
+.share-card .secret {
+  color: @fg;
+  margin: 10px 0 12px 0;
+  filter: blur(5px);
+  transition: filter 150ms ease-out;
+}
+
+.share-card .secret:hover,
+.share-card .secret.open {
+  filter: none;
+}
+
+.share-card .secret.open {
+  color: @subtle;
+}

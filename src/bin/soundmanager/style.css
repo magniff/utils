@@ -1,0 +1,256 @@
+/*
+ * soundmanager's own rules, loaded on top of the shared theme (see the top
+ * of `soundmanager --dump-css`, which prints both).
+ *
+ * Widget tree (CSS node name, then classes):
+ *
+ *   window.app.soundmanager › box.backdrop
+ *   └─ box.root              (+ .output / .input / .apps / .cards for the tab,
+ *      │                        .picking on the picker page, .message while
+ *      │                        an action's result is shown)
+ *      ├─ stack
+ *      │  ├─ box.list-page
+ *      │  │  ├─ box.header
+ *      │  │  │  ├─ label.title           "Sound"
+ *      │  │  │  └─ box.tabs
+ *      │  │  │     └─ label.tab × 4      (+ .active)
+ *      │  │  ├─ entry.search
+ *      │  │  └─ scrolledwindow.items
+ *      │  │     └─ list.items
+ *      │  │        ├─ label.empty
+ *      │  │        ├─ row.device          (+ .default, .muted, .running,
+ *      │  │        │  │                       .sounding while its signal is live)
+ *      │  │        │  └─ box.content
+ *      │  │        │     ├─ box.indicator
+ *      │  │        │     ├─ label.name
+ *      │  │        │     ├─ label.tag.default "default" (on the default device)
+ *      │  │        │     ├─ label.tag.codec   "SBC", "AAC", "LDAC" (Bluetooth)
+ *      │  │        │     ├─ label.tag.kind    "headphones", "speaker", …
+ *      │  │        │     ├─ label.tag.bus     "usb", "bluetooth", "hdmi", …
+ *      │  │        │     └─ box.volume
+ *      │  │        │        ├─ box.bars
+ *      │  │        │        │  ├─ progressbar        volume (+ .muted, .over above 100%)
+ *      │  │        │        │  └─ box.level          live signal level (−60…0 dB)
+ *      │  │        │        │     └─ box.fill
+ *      │  │        │        └─ label.percent (+ .muted, .over)
+ *      │  │        ├─ row.stream          (+ .playback / .recording,
+ *      │  │        │  │                       .running / .paused, .muted)
+ *      │  │        │  └─ box.content
+ *      │  │        │     ├─ box.indicator
+ *      │  │        │     ├─ label.name        application
+ *      │  │        │     ├─ label.media       what it's playing
+ *      │  │        │     ├─ label.tag.paused
+ *      │  │        │     ├─ label.tag.target  "→ device"
+ *      │  │        │     └─ box.volume        (as above)
+ *      │  │        └─ row.card            (+ .active / .off)
+ *      │  │           └─ box.content
+ *      │  │              ├─ box.indicator
+ *      │  │              ├─ label.name
+ *      │  │              ├─ label.profile     active profile
+ *      │  │              └─ label.tag.bus
+ *      │  └─ box.picker
+ *      │     ├─ label.title
+ *      │     ├─ label.subtitle
+ *      │     └─ scrolledwindow.choices
+ *      │        └─ list.choices
+ *      │           └─ row.choice         (+ .current, .unavailable)
+ *      │              └─ box.content
+ *      │                 ├─ box.indicator
+ *      │                 ├─ label.name
+ *      │                 └─ label.tag    (+ .current / .default / .unplugged)
+ *      └─ box.footer
+ *         ├─ label.status
+ *         └─ label.keys                  key hints for the current page
+ *
+ */
+
+.root {
+  min-height: 520px;
+}
+
+/* ── header ─────────────────────────────────────────────── */
+
+.tabs .tab {
+  color: @subtle;
+  font-size: 12px;
+  padding: 2px 10px;
+  margin-left: 4px;
+  border-radius: 99px;
+  transition: color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.tabs .tab:hover {
+  color: @fg;
+}
+
+.tabs .tab.active {
+  color: @accent;
+  font-weight: bold;
+  box-shadow: inset 0 0 0 1px alpha(@accent, 0.6);
+}
+
+/* ── lists ──────────────────────────────────────────────── */
+
+scrolledwindow.choices {
+  margin-bottom: 12px;
+}
+
+/* The default device, the active card, the current choice: a lit dot. */
+row.device.default .indicator,
+row.card.active .indicator,
+row.choice.current .indicator {
+  background: @accent;
+  box-shadow: 0 0 6px alpha(@accent, 0.6);
+}
+
+/* A device with live signal: its dot lights up and its name brightens. */
+row.device.sounding .indicator {
+  background: @fg;
+  box-shadow: 0 0 6px alpha(@fg, 0.5);
+}
+
+row.device.default.sounding .indicator {
+  background: @accent;
+  box-shadow: 0 0 9px @accent;
+}
+
+row.device.sounding .name {
+  color: @bright;
+}
+
+row.device.default .name,
+row.choice.current .name {
+  color: @bright;
+  font-weight: bold;
+}
+
+/* A playing app: a softly pulsing dot. */
+row.stream.running .indicator {
+  background: @fg;
+  animation: pulse 0.9s ease-in-out infinite alternate;
+}
+
+row.stream.recording.running .indicator {
+  background: @bad;
+}
+
+row.stream.paused .name,
+row.card.off .name,
+row.choice.unavailable .name {
+  color: @subtle;
+}
+
+.tag.default {
+  color: @accent;
+  font-weight: bold;
+}
+
+.tag.codec {
+  color: @accent;
+}
+
+.tag.current {
+  color: @accent;
+}
+
+.tag.unplugged {
+  color: @bad;
+}
+
+.stream .media {
+  color: @subtle;
+  font-size: 12px;
+  margin-left: 10px;
+}
+
+.card .profile {
+  color: @subtle;
+  font-size: 12px;
+  margin-left: 12px;
+}
+
+.card.active .profile {
+  color: @fg;
+}
+
+/* ── volume meters ──────────────────────────────────────── */
+
+.volume {
+  margin-left: 14px;
+}
+
+.volume progressbar > trough {
+  min-width: 90px;
+  min-height: 5px;
+  border-radius: 99px;
+  background: @dim;
+  border: none;
+}
+
+.volume progressbar > trough > progress {
+  min-height: 5px;
+  min-width: 0;
+  margin: 0;
+  border-radius: 99px;
+  background: @fg;
+  border: none;
+}
+
+row:selected .volume progressbar > trough > progress {
+  background: @accent;
+}
+
+.volume progressbar.over > trough > progress {
+  background: @warn;
+}
+
+.volume progressbar.muted > trough > progress {
+  background: @subtle;
+}
+
+/* Live signal level: a hairline under the volume bar. */
+.volume .level {
+  margin-top: 3px;
+  min-width: 90px;
+  min-height: 2px;
+  border-radius: 99px;
+  background: alpha(@dim, 0.6);
+}
+
+.volume .level .fill {
+  min-height: 2px;
+  border-radius: 99px;
+  background: #5fd38d;
+}
+
+row.device.sounding .volume .level .fill {
+  box-shadow: 0 0 4px alpha(#5fd38d, 0.6);
+}
+
+.volume .percent {
+  font-size: 12px;
+  margin-left: 8px;
+  color: @fg;
+}
+
+.volume .percent.over {
+  color: @warn;
+}
+
+.volume .percent.muted {
+  color: @bad;
+}
+
+/* ── picker ─────────────────────────────────────────────── */
+
+.picker .title {
+  color: @bright;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+/* ── status line ────────────────────────────────────────── */
+
+.root.message .footer .status {
+  color: @accent;
+}

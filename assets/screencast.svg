@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- screencast: a screen in the bar's text color, the record dot in the orange accent. -->
+  <rect x="2.1" y="3.6" width="19.8" height="13.8" rx="2.4" fill="none" stroke="#e6e6e6" stroke-width="2.2"/>
+  <path d="M8 21h8M12 17.5V21" fill="none" stroke="#e6e6e6" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="12" cy="10.5" r="3.4" fill="#f4800d"/>
+</svg>

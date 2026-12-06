@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- airhub: two toggle switches, like macOS's Control Center. The top one is
+       on (orange knob on the right), the bottom one off (knob on the left). -->
+  <g fill="none" stroke="#e6e6e6" stroke-width="1.6">
+    <rect x="2.5" y="3.8" width="19" height="6.4" rx="3.2"/>
+    <rect x="2.5" y="13.8" width="19" height="6.4" rx="3.2"/>
+  </g>
+  <circle cx="18" cy="7" r="1.9" fill="#f4800d"/>
+  <circle cx="6" cy="17" r="1.9" fill="#e6e6e6"/>
+</svg>

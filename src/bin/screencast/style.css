@@ -1,0 +1,324 @@
+/*
+ * screencast's own rules, loaded on top of the shared theme (see the top
+ * of `screencast --dump-css`, which prints both), plus a red for recording.
+ *
+ * There are three windows, all window.app.screencast with a box.root (on
+ * the box.backdrop, left out below), told apart by the root's class:
+ * .setup (pick the settings, start), .recording (the bar icon clicked while
+ * recording: stop it; then .finishing for a moment) and .trim (cut the
+ * recording down).
+ *
+ * Widget trees (CSS node name, then classes):
+ *
+ *   window.app.screencast
+ *   └─ box.root.setup
+ *      ├─ box.header
+ *      │  ├─ label.title            "Screencast"
+ *      │  └─ label.format           "H.264 · MP4"
+ *      ├─ label.subtitle            the chosen monitor: model, size, refresh
+ *      ├─ box.settings
+ *      │  └─ box.setting × 4        (+ .output / .resolution / .fps / .quality,
+ *      │     │                        .focused for the keyboard's row)
+ *      │     ├─ label.name          "Output", "Resolution", "Frame rate", "Quality"
+ *      │     └─ box.choices
+ *      │        └─ label.choice     (+ .active)
+ *      ├─ box.record                (+ .focused)
+ *      │  ├─ box.dot
+ *      │  ├─ label.label            "Start recording"
+ *      │  └─ label.hint             "Enter"
+ *      └─ box.footer
+ *         ├─ label.status           size · fps · quality → folder
+ *         └─ label.keys             key hints
+ *
+ *   window.app.screencast
+ *   └─ box.root.recording
+ *      ├─ box.header
+ *      │  ├─ box.dot                pulsing red
+ *      │  ├─ label.title            "Recording"
+ *      │  └─ label.elapsed          "1:23"
+ *      ├─ label.subtitle            output · size · fps → file
+ *      ├─ box.action.stop
+ *      │  ├─ box.square
+ *      │  ├─ label.label            "Stop recording"
+ *      │  └─ label.hint             "Enter"
+ *      └─ box.footer (as above)
+ *
+ *   window.app.screencast
+ *   └─ box.root.trim                (+ .trimmed when the range is cut)
+ *      ├─ box.header
+ *      │  ├─ label.title            "Trim"
+ *      │  └─ label.file             file name
+ *      ├─ box.preview
+ *      │  └─ picture                the video
+ *      ├─ box.times
+ *      │  ├─ label.time.start
+ *      │  ├─ label.length           "0:38.60 of 0:45.00"
+ *      │  └─ label.time.end
+ *      ├─ overlay.timeline
+ *      │  ├─ drawingarea.track      the whole recording
+ *      │  ├─ box.outside.left / box.outside.right   the parts cut off
+ *      │  ├─ box.selection          the part kept
+ *      │  ├─ box.playhead
+ *      │  └─ box.handle.start / box.handle.end
+ *      ├─ box.actions
+ *      │  ├─ box.action.discard     (+ .armed after the first press)
+ *      │  ├─ box.action.keep
+ *      │  └─ box.action.save.primary
+ *      │     (each: label.label, label.hint)
+ *      └─ box.footer (as above)
+ *
+ */
+
+@define-color rec @bad;
+
+/* ── header ─────────────────────────────────────────────── */
+
+.header .format {
+  color: @subtle;
+  font-size: 11px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  box-shadow: inset 0 0 0 1px @border;
+}
+
+.subtitle {
+  margin-top: 2px;
+}
+
+/* ── settings ───────────────────────────────────────────── */
+
+.setting {
+  padding: 8px 10px;
+  margin-bottom: 2px;
+  border-radius: 7px;
+  transition: background 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.setting:hover {
+  background: @surface;
+}
+
+.setting.focused {
+  background: alpha(@accent, 0.08);
+  box-shadow: inset 0 0 0 1px alpha(@accent, 0.35);
+}
+
+.setting .name {
+  min-width: 120px;
+  color: @subtle;
+}
+
+.setting.focused .name {
+  color: @bright;
+}
+
+.choice {
+  color: @subtle;
+  font-size: 13px;
+  padding: 2px 10px;
+  margin-right: 6px;
+  border-radius: 99px;
+  transition: color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.choice:hover {
+  color: @fg;
+  background: @surface;
+}
+
+.choice.active {
+  color: @accent;
+  font-weight: bold;
+  box-shadow: inset 0 0 0 1px alpha(@accent, 0.6);
+}
+
+/* ── record button ──────────────────────────────────────── */
+
+.record {
+  margin-top: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: @surface;
+  border: 1px solid @border;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+
+.record:hover,
+.record.focused {
+  background: alpha(@rec, 0.12);
+  border-color: alpha(@rec, 0.6);
+}
+
+.record .dot {
+  min-width: 10px;
+  min-height: 10px;
+  margin-right: 12px;
+  border-radius: 99px;
+  background: @rec;
+  box-shadow: 0 0 6px alpha(@rec, 0.6);
+}
+
+.record .label {
+  color: @bright;
+  font-weight: bold;
+}
+
+.record .hint {
+  color: @subtle;
+  font-size: 11px;
+}
+
+/* ── recording ──────────────────────────────────────────── */
+
+.root.recording {
+  min-width: 480px;
+}
+
+.recording .header .dot {
+  min-width: 10px;
+  min-height: 10px;
+  margin-right: 10px;
+  border-radius: 99px;
+  background: @rec;
+  box-shadow: 0 0 6px alpha(@rec, 0.6);
+  animation: pulse 0.9s ease-in-out infinite alternate;
+}
+
+.recording .header .elapsed {
+  color: @rec;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.action.stop {
+  margin-top: 4px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+}
+
+.action.stop:hover {
+  background: alpha(@rec, 0.12);
+  border-color: alpha(@rec, 0.6);
+}
+
+.action.stop .square {
+  min-width: 10px;
+  min-height: 10px;
+  margin-right: 12px;
+  border-radius: 2px;
+  background: @rec;
+}
+
+.action.stop .label {
+  color: @bright;
+  font-weight: bold;
+}
+
+.root.finishing {
+  min-width: 480px;
+}
+
+.finishing .subtitle {
+  margin-bottom: 0;
+}
+
+/* ── trim ───────────────────────────────────────────────── */
+
+.trim .header {
+  margin-bottom: 12px;
+}
+
+.trim .header .file {
+  color: @subtle;
+  font-size: 12px;
+}
+
+.preview {
+  background: #000000;
+  border-radius: 8px;
+  border: 1px solid @border;
+}
+
+.times {
+  margin-top: 12px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.times .time {
+  color: @accent;
+}
+
+.times .length {
+  color: @subtle;
+}
+
+.timeline .track {
+  min-height: 36px;
+  border-radius: 6px;
+  background: alpha(@fg, 0.10);
+}
+
+.timeline .outside {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.timeline .outside.left {
+  border-radius: 6px 0 0 6px;
+}
+
+.timeline .outside.right {
+  border-radius: 0 6px 6px 0;
+}
+
+.timeline .selection {
+  background: alpha(@accent, 0.16);
+  box-shadow: inset 0 2px @accent, inset 0 -2px @accent;
+}
+
+.timeline .handle {
+  border-radius: 3px;
+  background: @accent;
+  box-shadow: 0 0 6px alpha(@accent, 0.6);
+}
+
+.timeline .playhead {
+  background: @bright;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+}
+
+.actions {
+  margin-top: 14px;
+  margin-bottom: 12px;
+}
+
+.actions .action {
+  margin-left: 8px;
+}
+
+.actions .action.discard {
+  margin-left: 0;
+}
+
+.action.discard:hover,
+.action.discard.armed {
+  background: alpha(@rec, 0.12);
+  border-color: alpha(@rec, 0.6);
+}
+
+.action.discard.armed .label {
+  color: @rec;
+  font-weight: bold;
+}
+
+/* "Save trimmed" only stands out once something is cut. */
+.trim:not(.trimmed) .action.save {
+  background: @surface;
+  border-color: @border;
+}
+
+.trim:not(.trimmed) .action.save .label {
+  color: @subtle;
+  font-weight: normal;
+}

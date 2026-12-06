@@ -1,0 +1,241 @@
+/*
+ * The shared theme — a dark translucent slab with an orange accent, in the
+ * spirit of a Hyprland desktop (orange focus border, near-black waybar).
+ *
+ * Every program loads this first, then its own stylesheet, then yours:
+ * ~/.config/<program>/style.css (or --style <file>). Yours goes on top, so
+ * you only need to override what you change, and it's reloaded live
+ * whenever you save it. To start from the whole built-in theme:
+ *
+ *   <program> --dump-css > ~/.config/<program>/style.css
+ *
+ * Every window is window.app.<program> (window.app.airhub, …), a
+ * transparent surface covering the screen; box.backdrop fills it, with the
+ * panel, .root, in the middle. A click on the backdrop closes the window.
+ *
+ * GTK's inspector is handy while theming:  GTK_DEBUG=interactive <program>
+ */
+
+@define-color bg       rgba(10, 10, 14, 0.88);
+@define-color surface  rgba(255, 255, 255, 0.06);
+@define-color border   #333333;
+@define-color fg       #e6e6e6;
+@define-color bright   #ffffff;
+@define-color subtle   #888888;
+@define-color faint    #555555;
+@define-color dim      #333333;
+@define-color accent   #f4800d;
+@define-color warn     #ffaa55;
+@define-color bad      #ff5577;
+
+window.app,
+.backdrop {
+  background: transparent;
+}
+
+/* The panel. The margin leaves room for its shadow. */
+.root {
+  background: @bg;
+  color: @fg;
+  border: 1px solid @border;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  margin: 20px;
+  padding: 16px;
+  min-width: 560px;
+  font-family: "FiraCode", "Fira Code", monospace;
+  font-size: 14px;
+
+  /* Blur the desktop behind the panel. The compositor draws the blur with
+   * its own settings (Hyprland: decoration:blur); GTK ≥ 4.24 only reports
+   * this area to it (ext-background-effect), following the rounded corners.
+   * GTK reports it only for a radius of 20px or more, so keep it ≥ 20px;
+   * `none` turns the blur off. A Hyprland `blur` layerrule can't replace
+   * this: Hyprland follows the area GTK reports, which is empty without it. */
+  backdrop-filter: blur(20px);
+}
+
+/* ── header ─────────────────────────────────────────────── */
+
+.header {
+  margin-bottom: 14px;
+}
+
+.header .title {
+  color: @bright;
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+}
+
+.subtitle {
+  color: @subtle;
+  font-size: 12px;
+  margin-bottom: 14px;
+}
+
+/* ── text entries ───────────────────────────────────────── */
+
+.root entry {
+  background: @surface;
+  color: @fg;
+  caret-color: @accent;
+  border: 1px solid @border;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+.root entry:focus-within {
+  border-color: @accent;
+}
+
+.root entry > text > placeholder {
+  color: @subtle;
+}
+
+.root entry > text > selection {
+  background: alpha(@accent, 0.35);
+  color: @bright;
+}
+
+.root entry image {
+  color: @subtle;
+}
+
+/* ── lists ──────────────────────────────────────────────── */
+
+scrolledwindow.items {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+list.items,
+list.choices {
+  background: transparent;
+}
+
+list.items > row,
+list.choices > row {
+  padding: 7px 10px;
+  margin-bottom: 2px;
+  border-radius: 7px;
+  background: transparent;
+  color: @fg;
+  outline: none;
+  transition: background 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+list.items > row:hover,
+list.choices > row:hover {
+  background: @surface;
+}
+
+list.items > row:selected,
+list.choices > row:selected {
+  background: alpha(@accent, 0.14);
+  box-shadow: inset 0 0 0 1px alpha(@accent, 0.45);
+  color: @bright;
+}
+
+/* Every row starts with a dot; a program lights it up for whatever row is
+ * current (connected, default, …). */
+.indicator {
+  min-width: 7px;
+  min-height: 7px;
+  margin-right: 10px;
+  border-radius: 99px;
+  background: transparent;
+}
+
+/* Something in progress: a softly pulsing dot. */
+@keyframes pulse {
+  from { opacity: 1; }
+  to   { opacity: 0.3; }
+}
+
+.tag {
+  font-size: 11px;
+  color: @subtle;
+  margin-left: 10px;
+}
+
+.empty {
+  color: @subtle;
+  padding: 12px;
+}
+
+scrollbar {
+  background: transparent;
+  border: none;
+}
+
+scrollbar slider {
+  min-width: 4px;
+  border-radius: 99px;
+  background: @dim;
+}
+
+scrollbar slider:hover {
+  background: @subtle;
+}
+
+tooltip {
+  background: rgba(10, 10, 14, 0.95);
+  color: @fg;
+  border: 1px solid @border;
+  border-radius: 6px;
+}
+
+/* ── buttons ────────────────────────────────────────────── */
+
+.action {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: @surface;
+  border: 1px solid @border;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+
+.action:hover {
+  border-color: @subtle;
+}
+
+.action .label {
+  color: @fg;
+}
+
+.action .hint {
+  color: @subtle;
+  font-size: 11px;
+  margin-left: 12px;
+}
+
+.action.primary {
+  background: alpha(@accent, 0.14);
+  border-color: alpha(@accent, 0.6);
+}
+
+.action.primary .label {
+  color: @bright;
+  font-weight: bold;
+}
+
+.action.primary:hover {
+  background: alpha(@accent, 0.24);
+}
+
+/* ── status line ────────────────────────────────────────── */
+
+.status {
+  color: @subtle;
+  font-size: 12px;
+}
+
+.keys {
+  color: @faint;
+  font-size: 11px;
+  margin-left: 12px;
+}
