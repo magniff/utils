@@ -21,8 +21,9 @@ usage: calendar [--sunday] [--no-week-numbers] [--db <file>] [--style <file.css>
   Esc or a click outside closes it.
 
   a (or Tab, Enter) goes to the todo entry: Enter adds a todo to the selected
-  day, Up/Down pick one, Space ticks it off, Del removes it, Alt+arrows move
-  the day, Esc comes back. A click on a todo ticks it, on its x removes it.
+  day; Up/Down pick one, then Space ticks it off, Enter or F2 edits it, Del
+  removes it (once confirmed). Alt+arrows move the day, Esc comes back. A
+  click on a todo ticks it, its pencil edits it, its x removes it.
 
       --sunday            start weeks on Sunday (default: Monday)
       --no-week-numbers   hide the ISO week numbers

@@ -9,9 +9,11 @@
 //! or a click outside, closes.
 //!
 //! `a` (or Tab, Enter, or a click) goes to the todo entry: type and Enter
-//! adds a todo to the selected day, ↑↓ pick one, Space ticks it off and Del
-//! removes it (with the entry empty), Alt+arrows still move the day, Esc
-//! comes back to the grid. A click on a todo ticks it, on its × removes it.
+//! adds a todo to the selected day; ↑↓ pick one, and then (with the entry
+//! empty) Space ticks it off, Enter or F2 edits it in the entry, Del removes
+//! it, once confirmed. Alt+arrows still move the day, Esc comes back to the
+//! grid. With the mouse: a click on a todo ticks it, its ✎ edits it, its ×
+//! removes it (once confirmed).
 //! The todos live in [`crate::todo::Store`]. The window, the theme and the
 //! widget helpers come from [`utils::gui`].
 
@@ -31,8 +33,14 @@ use crate::todo::{Store, Tally, Todo};
 /// How often the clock is checked; it only redraws when the second changes.
 const TICK: Duration = Duration::from_millis(250);
 
-const GRID_KEYS: &str = "←→↑↓ day · PgUp/PgDn month · a todo";
-const TODO_KEYS: &str = "⏎ add · ↑↓ pick · space done · del remove";
+/// The footer's key hints: browsing the month, in the todo entry, with a
+/// todo picked, editing one.
+const KEYS: [(&str, &str); 4] = [
+    ("grid", "←→↑↓ day · PgUp/PgDn month · a todo"),
+    ("todo", "⏎ add · ↑↓ pick · esc back"),
+    ("picked", "space done · ⏎ edit · del remove"),
+    ("edit", "⏎ save · esc cancel"),
+];
 
 pub struct Options {
     /// User stylesheet loaded on top of the default one.
@@ -90,6 +98,19 @@ struct State {
     /// The last thing that went wrong with the database, shown in the status
     /// line until something works again.
     error: Option<String>,
+    /// The todo whose text is in the entry, being edited.
+    editing: Option<i64>,
+    /// The todo the confirmation is asking about.
+    confirming: Option<Todo>,
+}
+
+/// "Remove this todo?", over the panel.
+struct Confirm {
+    backdrop: gtk::Box,
+    card: gtk::Box,
+    text: gtk::Label,
+    cancel: gtk::Box,
+    remove: gtk::Box,
 }
 
 /// The widgets of the todo section.
@@ -113,6 +134,7 @@ struct App {
     /// Each day: its cell and the number in it.
     days: Vec<(gtk::Box, gtk::Label)>,
     todos: Todos,
+    confirm: Confirm,
     status: gtk::Label,
     /// The key hints: one for the grid, one for the todo entry.
     keys: gtk::Stack,
@@ -229,18 +251,59 @@ impl App {
         status.set_max_width_chars(1);
         let keys = gtk::Stack::new();
         keys.set_hhomogeneous(true);
-        keys.add_named(&label(GRID_KEYS, &["keys"]), Some("grid"));
-        keys.add_named(&label(TODO_KEYS, &["keys"]), Some("todo"));
+        for (name, text) in KEYS {
+            keys.add_named(&label(text, &["keys"]), Some(name));
+        }
         let footer = gui::hbox(&["footer"]);
         footer.append(&status);
         footer.append(&keys);
 
-        let root = gui::vbox(&["root"]);
-        root.append(&header);
-        root.append(&subtitle);
-        root.append(&grid);
-        root.append(&todos.section);
-        root.append(&footer);
+        let body = gui::vbox(&["body"]);
+        body.append(&header);
+        body.append(&subtitle);
+        body.append(&grid);
+        body.append(&todos.section);
+        body.append(&footer);
+
+        // ── the confirmation, over it all ────────────────────
+        let confirm = {
+            let title = label("Remove this todo?", &["title"]);
+            let text = label("", &["todo-text"]);
+            text.set_wrap(true);
+            text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            text.set_max_width_chars(36);
+            // The buttons get their clicks in `connect`.
+            let (cancel, _) = gui::action(&["cancel"], "Cancel", Some("Esc"), || ());
+            let (remove, _) = gui::action(&["remove", "primary"], "Remove", Some("⏎"), || ());
+            cancel.set_hexpand(true);
+            remove.set_hexpand(true);
+            let buttons = gui::hbox(&["buttons"]);
+            buttons.set_homogeneous(true);
+            buttons.append(&cancel);
+            buttons.append(&remove);
+            let card = gui::vbox(&["confirm-card"]);
+            card.set_halign(gtk::Align::Center);
+            card.set_valign(gtk::Align::Center);
+            card.set_vexpand(true);
+            card.append(&title);
+            card.append(&text);
+            card.append(&buttons);
+            let backdrop = gui::vbox(&["confirm-backdrop"]);
+            backdrop.append(&card);
+            backdrop.set_visible(false);
+            Confirm {
+                backdrop,
+                card,
+                text,
+                cancel,
+                remove,
+            }
+        };
+
+        let root = gtk::Overlay::new();
+        root.add_css_class("root");
+        root.set_child(Some(&body));
+        root.add_overlay(&confirm.backdrop);
         gui::set_content(&window, &root);
 
         let (store, error) = match Store::open(&opts.db) {
@@ -263,6 +326,7 @@ impl App {
             weeks,
             days,
             todos,
+            confirm,
             status,
             keys,
             store,
@@ -274,6 +338,8 @@ impl App {
                 tallies: HashMap::new(),
                 left_open: None,
                 error,
+                editing: None,
+                confirming: None,
             }),
         });
         app.connect(&header, &grid, &prev, &next);
@@ -309,9 +375,42 @@ impl App {
         let weak = Rc::downgrade(self);
         self.todos.entry.connect_activate(move |entry| {
             if let Some(this) = weak.upgrade() {
-                this.add_todo(entry.text().trim());
+                let text = entry.text().trim().to_owned();
+                let editing = this.state.borrow().editing;
+                match editing {
+                    Some(id) => this.save_edit(id, &text),
+                    None => this.add_todo(&text),
+                }
             }
         });
+        let weak = Rc::downgrade(self);
+        self.todos.list.connect_selected_rows_changed(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.render_mode();
+            }
+        });
+
+        gui::on_release(&self.confirm.cancel, with(App::cancel_remove));
+        gui::on_release(&self.confirm.remove, with(App::confirm_remove));
+        // A click beside the card is a no.
+        let weak = Rc::downgrade(self);
+        let click = gtk::GestureClick::new();
+        click.connect_released(move |g, _, x, y| {
+            let Some(this) = weak.upgrade() else {
+                return;
+            };
+            let backdrop = &this.confirm.backdrop;
+            let inside = this
+                .confirm
+                .card
+                .compute_bounds(backdrop)
+                .is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+            if !inside {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                this.cancel_remove();
+            }
+        });
+        self.confirm.backdrop.add_controller(click);
         // The footer follows the keyboard in and out of the entry.
         let weak = Rc::downgrade(self);
         self.window.connect_focus_widget_notify(move |_| {
@@ -349,7 +448,9 @@ impl App {
             let Some(this) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
-            let handled = if this.typing() {
+            let handled = if this.state.borrow().confirming.is_some() {
+                this.confirm_key(key)
+            } else if this.typing() {
                 this.todo_key(key, mods)
             } else {
                 this.grid_key(key, mods)
@@ -406,9 +507,14 @@ impl App {
         use gdk::Key as K;
         let alt = mods.contains(gdk::ModifierType::ALT_MASK);
         let empty = self.todos.entry.text().is_empty();
+        let editing = self.state.borrow().editing.is_some();
+        let picked = self.picked();
         match key {
+            K::Escape if editing => self.cancel_edit(),
             K::Escape if !empty => self.todos.entry.set_text(""),
             K::Escape | K::Tab => self.leave_todos(),
+            K::Return | K::KP_Enter if empty && !editing && picked.is_some() => self.start_edit(picked.unwrap().id),
+            K::F2 if picked.is_some() => self.start_edit(picked.unwrap().id),
             K::Left if alt => self.move_days(-1),
             K::Right if alt => self.move_days(1),
             K::Up if alt => self.move_days(-7),
@@ -417,14 +523,26 @@ impl App {
             K::Page_Down => self.move_months(1),
             K::Up => self.pick(-1),
             K::Down => self.pick(1),
-            K::space if empty && self.picked().is_some() => self.toggle_picked(),
-            K::Delete | K::KP_Delete if empty && self.picked().is_some() => self.remove_picked(),
+            K::space if empty && picked.is_some() => self.toggle_picked(),
+            K::Delete | K::KP_Delete if empty && picked.is_some() => self.ask_remove(picked.unwrap()),
             _ => return false,
         }
         true
     }
 
-    fn leave_todos(&self) {
+    /// While the confirmation is up, it has every key.
+    fn confirm_key(self: &Rc<Self>, key: gdk::Key) -> bool {
+        use gdk::Key as K;
+        match key {
+            K::Return | K::KP_Enter | K::y => self.confirm_remove(),
+            K::Escape | K::n | K::q => self.cancel_remove(),
+            _ => {}
+        }
+        true
+    }
+
+    fn leave_todos(self: &Rc<Self>) {
+        self.cancel_edit();
         self.grid.grab_focus();
         self.render_mode();
     }
@@ -432,6 +550,10 @@ impl App {
     // ── the day ──────────────────────────────────────────────────────────
 
     fn select(self: &Rc<Self>, date: Date) {
+        // An edit belongs to the day it started on.
+        if self.state.borrow_mut().editing.take().is_some() {
+            self.todos.entry.set_text("");
+        }
         self.state.borrow_mut().selected = date;
         self.render();
     }
@@ -534,17 +656,82 @@ impl App {
         }
     }
 
-    fn remove_picked(self: &Rc<Self>) {
-        let (Some(row), Some(todo)) = (self.todos.list.selected_row(), self.picked()) else {
+    /// Select todo `id` in the list, if it's there.
+    fn pick_id(&self, id: i64) {
+        let idx = self.state.borrow().todos.iter().position(|t| t.id == id);
+        if let Some(idx) = idx {
+            gui::select_in(&self.todos.list, &self.todos.scroller, idx as i32);
+        }
+    }
+
+    // Editing: the todo's text goes into the entry, Enter puts it back.
+
+    fn start_edit(self: &Rc<Self>, id: i64) {
+        let Some(todo) = self.state.borrow().todos.iter().find(|t| t.id == id).cloned() else {
             return;
         };
-        let idx = row.index();
+        self.state.borrow_mut().editing = Some(id);
+        self.render_todos();
+        self.pick_id(id);
+        let entry = &self.todos.entry;
+        entry.set_text(&todo.text);
+        entry.grab_focus();
+        entry.set_position(-1);
+        self.render_mode();
+    }
+
+    fn save_edit(self: &Rc<Self>, id: i64, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.state.borrow_mut().editing = None;
+        self.change(|s| s.set_text(id, text));
+        self.todos.entry.set_text("");
+        self.pick_id(id);
+        self.render_mode();
+    }
+
+    fn cancel_edit(self: &Rc<Self>) {
+        let Some(id) = self.state.borrow_mut().editing.take() else {
+            return;
+        };
+        self.todos.entry.set_text("");
+        self.render_todos();
+        self.pick_id(id);
+        self.render_mode();
+    }
+
+    // Removing: asked first.
+
+    fn ask_remove(self: &Rc<Self>, todo: Todo) {
+        self.confirm.text.set_text(&todo.text);
+        self.state.borrow_mut().confirming = Some(todo);
+        self.confirm.backdrop.set_visible(true);
+    }
+
+    fn cancel_remove(self: &Rc<Self>) {
+        self.state.borrow_mut().confirming = None;
+        self.confirm.backdrop.set_visible(false);
+    }
+
+    fn confirm_remove(self: &Rc<Self>) {
+        let Some(todo) = self.state.borrow_mut().confirming.take() else {
+            return;
+        };
+        self.confirm.backdrop.set_visible(false);
+        let had_pick = self.todos.list.selected_row().is_some();
+        let idx = self.state.borrow().todos.iter().position(|t| t.id == todo.id);
+        if self.state.borrow().editing == Some(todo.id) {
+            self.state.borrow_mut().editing = None;
+            self.todos.entry.set_text("");
+        }
         self.change(|s| s.remove(todo.id));
         // Stay where we were: on the next one, or the new last one.
-        let n = self.state.borrow().todos.len() as i32;
-        if n > 0 {
-            gui::select_in(&self.todos.list, &self.todos.scroller, idx.min(n - 1));
+        let n = self.state.borrow().todos.len();
+        if let (true, Some(idx), true) = (had_pick, idx, n > 0) {
+            gui::select_in(&self.todos.list, &self.todos.scroller, idx.min(n - 1) as i32);
         }
+        self.render_mode();
     }
 
     fn todo_row(self: &Rc<Self>, todo: &Todo) -> gtk::ListBoxRow {
@@ -555,27 +742,33 @@ impl App {
         text.set_wrap(true);
         text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         text.set_max_width_chars(1);
-        let remove = label("×", &["remove"]);
-        remove.set_tooltip_text(Some("Remove (Del)"));
-        remove.set_valign(gtk::Align::Center);
         content.append(&text);
-        content.append(&remove);
+        set_class(&row, "editing", self.state.borrow().editing == Some(todo.id));
 
-        // A click on the row ticks it off; on the × (which keeps the click to
-        // itself) removes it.
+        // A click on the row ticks it off; on one of its buttons (which keep
+        // the click to themselves) edits or removes it.
         let id = todo.id;
-        let click = gtk::GestureClick::new();
-        click.set_button(gdk::BUTTON_PRIMARY);
-        click.connect_pressed(|g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-        });
-        let weak = Rc::downgrade(self);
-        click.connect_released(move |_, _, _, _| {
-            if let Some(this) = weak.upgrade() {
-                this.change(|s| s.remove(id));
-            }
-        });
-        remove.add_controller(click);
+        let button = |glyph: &str, class: &str, tip: &str, f: fn(&Rc<App>, &Todo)| {
+            let b = label(glyph, &["row-button", class]);
+            b.set_tooltip_text(Some(tip));
+            b.set_valign(gtk::Align::Center);
+            let click = gtk::GestureClick::new();
+            click.set_button(gdk::BUTTON_PRIMARY);
+            click.connect_pressed(|g, _, _, _| {
+                g.set_state(gtk::EventSequenceState::Claimed);
+            });
+            let weak = Rc::downgrade(self);
+            let todo = todo.clone();
+            click.connect_released(move |_, _, _, _| {
+                if let Some(this) = weak.upgrade() {
+                    f(&this, &todo);
+                }
+            });
+            b.add_controller(click);
+            content.append(&b);
+        };
+        button("✎", "edit", "Edit (Enter, F2)", |a, t| a.start_edit(t.id));
+        button("×", "remove", "Remove (Del)", |a, t| a.ask_remove(t.clone()));
 
         let weak = Rc::downgrade(self);
         let done = todo.done;
@@ -679,6 +872,7 @@ impl App {
             .set_text(&format!("Nothing for {}.", date::relative(st.now.today, sel)));
         t.entry
             .set_placeholder_text(Some(&format!("Add a todo for {}…", short(sel))));
+        set_class(&t.entry, "editing", st.editing.is_some());
 
         let todos = st.todos.clone();
         drop(st);
@@ -693,10 +887,19 @@ impl App {
     /// The footer's key hints follow where the keyboard is.
     fn render_mode(&self) {
         let typing = self.typing();
-        self.keys.set_visible_child_name(if typing { "todo" } else { "grid" });
         if !typing {
             self.todos.list.unselect_all();
         }
+        let mode = if !typing {
+            "grid"
+        } else if self.state.borrow().editing.is_some() {
+            "edit"
+        } else if self.picked().is_some() {
+            "picked"
+        } else {
+            "todo"
+        };
+        self.keys.set_visible_child_name(mode);
     }
 
     fn render_clock(&self) {

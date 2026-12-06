@@ -5,7 +5,7 @@
  * Widget tree (CSS node name, then classes):
  *
  *   window.app.calendar › box.backdrop
- *   └─ box.root
+ *   └─ overlay.root › box.body    (the confirmation goes over the body)
  *      ├─ box.header
  *      │  ├─ label.nav.prev        "‹"
  *      │  ├─ label.title           "December 2026" (a click: back to today)
@@ -28,22 +28,41 @@
  *      │  │  └─ label.left-open     "↶ open on 30 Nov" (a click goes there)
  *      │  ├─ scrolledwindow.todos
  *      │  │  └─ list.items.todos
- *      │  │     └─ row.todo × n     (+ .done; :selected when picked)
+ *      │  │     └─ row.todo × n     (+ .done, .editing; :selected when picked)
  *      │  │        └─ box.content
  *      │  │           ├─ box.indicator   the tick box
  *      │  │           ├─ label.text
- *      │  │           └─ label.remove    "×"
- *      │  └─ entry.todo-entry
+ *      │  │           ├─ label.row-button.edit     "✎"
+ *      │  │           └─ label.row-button.remove   "×"
+ *      │  └─ entry.todo-entry       (+ .editing with a todo's text in it)
  *      └─ box.footer
  *         ├─ label.status          the selected day: week, day of
  *         │                          the year, how far from today (+ .error
  *         │                          when the database failed)
- *         └─ stack › label.keys × 2   the grid's and the entry's key hints
+ *         └─ stack › label.keys × 4   key hints: the grid's, the entry's, with
+ *                                       a todo picked, editing
+ *
+ *   (over box.body, while a removal is being confirmed)
+ *   box.confirm-backdrop
+ *   └─ box.confirm-card
+ *      ├─ label.title              "Remove this todo?"
+ *      ├─ label.todo-text
+ *      └─ box.buttons
+ *         ├─ box.action.cancel     "Cancel" "Esc"
+ *         └─ box.action.remove.primary   "Remove" "⏎"
  */
 
-/* One width, whatever the day: the grid plus room for the footer. */
+/* The panel's padding is on the body, so the confirmation's shade covers
+ * all of it. */
 .root {
+  min-width: 0;
+  padding: 0;
+}
+
+/* One width, whatever the day: the grid plus room for the footer. */
+.body {
   min-width: 580px;
+  padding: 16px;
 }
 
 /* ── header ─────────────────────────────────────────────── */
@@ -230,22 +249,79 @@ row.todo.done .text {
   text-decoration: line-through;
 }
 
-row.todo .remove {
-  color: transparent;
+/* ✎ and ×: always there, brighter on the row under the pointer or picked. */
+row.todo .row-button {
+  color: @faint;
   font-size: 15px;
-  padding: 0 6px;
-  margin-left: 6px;
+  min-width: 22px;
+  padding: 0 4px;
+  margin-left: 4px;
   border-radius: 6px;
 }
 
-row.todo:hover .remove,
-row.todo:selected .remove {
+row.todo:hover .row-button,
+row.todo:selected .row-button {
   color: @subtle;
 }
 
-row.todo .remove:hover {
+row.todo .row-button.edit:hover {
+  color: @accent;
+  background: @surface;
+}
+
+row.todo .row-button.remove:hover {
   color: @bad;
   background: @surface;
+}
+
+/* The todo whose text is in the entry. */
+list.todos > row.todo.editing {
+  box-shadow: inset 2px 0 @accent;
+}
+
+.todo-entry.editing {
+  background: alpha(@accent, 0.08);
+}
+
+/* ── the confirmation ───────────────────────────────────── */
+
+.confirm-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 11px;
+}
+
+.confirm-card {
+  background: #121216;
+  border: 1px solid @border;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  padding: 18px 22px;
+  min-width: 320px;
+}
+
+.confirm-card .title {
+  color: @bright;
+  font-size: 16px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.confirm-card .todo-text {
+  color: @fg;
+  margin-bottom: 16px;
+}
+
+.confirm-card .action.cancel {
+  margin-right: 8px;
+}
+
+.confirm-card .action.remove {
+  background: alpha(@bad, 0.14);
+  border-color: alpha(@bad, 0.6);
+}
+
+.confirm-card .action.remove:hover {
+  background: alpha(@bad, 0.24);
 }
 
 .todos .empty {

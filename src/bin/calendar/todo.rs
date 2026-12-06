@@ -132,6 +132,12 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_text(&self, id: i64, text: &str) -> anyhow::Result<()> {
+        self.db
+            .execute("UPDATE todos SET text = ?2 WHERE id = ?1", params![id, text])?;
+        Ok(())
+    }
+
     pub fn remove(&self, id: i64) -> anyhow::Result<()> {
         self.db.execute("DELETE FROM todos WHERE id = ?1", [id])?;
         Ok(())
@@ -160,6 +166,9 @@ mod tests {
         let day = s.day(today).unwrap();
         assert_eq!((day[0].id, day[0].done), (b, false));
         assert_eq!((day[1].id, day[1].done), (a, true));
+
+        s.set_text(b, "call mum back").unwrap();
+        assert_eq!(s.day(today).unwrap()[0].text, "call mum back");
 
         s.remove(b).unwrap();
         assert_eq!(s.day(today).unwrap().len(), 1);

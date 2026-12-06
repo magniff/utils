@@ -13,8 +13,8 @@ gsimplecal.
    50    7   8   9  10  11  12  13
    …
  Todo · Sun 6 Dec · 2 open              ↶ open on Tue 1 Dec
- ▢ Buy milk
- ▢ Call the plumber
+ ▢ Buy milk                                              ✎ ×
+ ▢ Call the plumber                                      ✎ ×
  ■ Renew passport                                  (done)
  [ Add a todo for Sun 6 Dec…                              ]
  week 49 · day 340 of 365 · today
@@ -33,9 +33,11 @@ gsimplecal.
 - **Todos for each day**, under the month. A dot under a day's number shows it has todos open (red once
   the day is past, faint when they're all done), and "↶ open on …" in the corner jumps to the last day
   before today with one left open. `a` (or Tab, Enter, or a click) goes to the entry: Enter adds a todo
-  to the selected day, ↑↓ pick one, Space ticks it off, Del removes it (with the entry empty), Alt+arrows
-  still move the day, Esc clears the entry and then goes back to the grid. With the mouse, a click on a
-  todo ticks it and a click on its × removes it.
+  to the selected day; ↑↓ pick one, and then (with the entry empty) Space ticks it off, Enter or F2 edits
+  it (its text goes into the entry: Enter saves, Esc cancels), Del removes it, once you've confirmed
+  (Enter or `y` yes, Esc or `n` no). Alt+arrows still move the day, Esc clears the entry and then goes
+  back to the grid. With the mouse, a click on a todo ticks it, its ✎ edits it and its × removes it
+  (after the same confirmation).
 
   The todos are kept in a SQLite database, `$XDG_DATA_HOME/calendar/todos.db` (`~/.local/share/…`;
   `--db <file>` for another), one `todos` table (`id`, `day` as `2026-12-06`, `text`, `done`,
