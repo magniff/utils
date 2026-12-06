@@ -4,7 +4,7 @@
  *
  * Widget tree (CSS node name, then classes):
  *
- *   window.app.calendar › box.backdrop   (the panel hangs from the top)
+ *   window.app.calendar › box.backdrop
  *   └─ box.root
  *      ├─ box.header
  *      │  ├─ label.nav.prev        "‹"
@@ -24,10 +24,9 @@
  *         └─ label.keys
  */
 
-/* Narrower than the other panels, and clear of the bar. */
+/* Narrower than the other panels. */
 .root {
   min-width: 0;
-  margin-top: 6px;
 }
 
 /* ── header ─────────────────────────────────────────────── */

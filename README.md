@@ -8,7 +8,7 @@ one GTK shell and one look.
 | `airhub`       | Wi-Fi + Bluetooth hub (iwd / NetworkManager, BlueZ), with QR-code sharing    | [docs/airhub.md](docs/airhub.md)             |
 | `soundmanager` | sound devices, apps and cards (PipeWire / PulseAudio), with a waybar icon    | [docs/soundmanager.md](docs/soundmanager.md) |
 | `screencast`   | screen recorder with a trimmer and a waybar icon                             | [docs/screencast.md](docs/screencast.md)     |
-| `calendar`     | month view dropping down from the waybar clock (replaces gsimplecal)         | [docs/calendar.md](docs/calendar.md)         |
+| `calendar`     | month view opened from the waybar clock (replaces gsimplecal)                | [docs/calendar.md](docs/calendar.md)         |
 
 `airhub-iwd-secret` is airhub's tiny root helper for reading saved iwd passphrases (see
 [docs/airhub.md](docs/airhub.md#sharing-a-wi-fi-network)).

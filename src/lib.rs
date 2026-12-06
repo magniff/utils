@@ -11,12 +11,10 @@
 //! * [`bar`]: writing a waybar icon and telling waybar to redraw it;
 //! * [`lock`], [`paths`], [`process`]: lock files, XDG directories, child
 //!   processes and desktop notifications;
-//! * [`hypr`]: what Hyprland says about the screen.
 
 pub mod bar;
 pub mod cli;
 pub mod gui;
-pub mod hypr;
 pub mod lock;
 pub mod paths;
 pub mod process;

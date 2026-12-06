@@ -14,10 +14,9 @@ const PROGRAM: Program = Program {
 const USAGE: &str = "\
 usage: calendar [--sunday] [--no-week-numbers] [--style <file.css>] [--dump-css]
 
-  A month view that drops down from the bar's clock: today and the time on
-  top, the month below. Arrows move by a day or a week, PgUp/PgDn (or the
-  wheel) by a month, Shift+PgUp/PgDn by a year, Home back to today; Esc or a
-  click outside closes it.
+  A month view: today and the time on top, the month below. Arrows move by
+  a day or a week, PgUp/PgDn (or the wheel) by a month, Shift+PgUp/PgDn by a
+  year, Home back to today; Esc or a click outside closes it.
 
       --sunday            start weeks on Sunday (default: Monday)
       --no-week-numbers   hide the ISO week numbers

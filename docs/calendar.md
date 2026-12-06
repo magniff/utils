@@ -1,6 +1,6 @@
 # calendar
 
-A month view for the waybar clock: click the clock and it drops down from the bar, in the same look
+A month view for the waybar clock: click the clock and it opens in the middle of the screen, in the same look
 as [airhub](airhub.md), [soundmanager](soundmanager.md) and [screencast](screencast.md). It replaces
 gsimplecal.
 
@@ -48,10 +48,10 @@ replaces the clock's tooltip, and a `format-alt` would also toggle on the same c
 
 ### Hyprland
 
-The window's layer-shell namespace is `calendar`. It hangs from the bar, so a slide suits it:
+The window's layer-shell namespace is `calendar`; it pops in like the other utilities:
 
 ```lua
-hl.layer_rule({ name = "calendar", match = { namespace = "calendar" }, animation = "slide top" })
+hl.layer_rule({ name = "calendar", match = { namespace = "calendar" }, animation = "popin 90%" })
 ```
 
 ## Theming

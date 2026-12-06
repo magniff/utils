@@ -1,5 +1,5 @@
-//! The month view: a panel that drops down from the bar's clock, with the
-//! date and a live clock on top, a 6 × 7 grid of days (ISO week numbers on
+//! The month view: a panel in the middle of the screen, with the date and a
+//! live clock on top, a 6 × 7 grid of days (ISO week numbers on
 //! the left), and the selected day's details at the bottom.
 //!
 //! Arrow keys move the selection by a day or a week, PgUp/PgDn (or the
@@ -15,9 +15,7 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use gtk4_layer_shell::LayerShell;
 use utils::gui::{self, label, set_class};
-use utils::hypr;
 
 use crate::date::{self, Date, Weekday};
 
@@ -145,9 +143,7 @@ impl App {
         root.append(&subtitle);
         root.append(&grid);
         root.append(&footer);
-        // Under the clock, which is in the middle of the bar.
-        gui::set_content_at(&window, &root, gtk::Align::Center, gtk::Align::Start);
-        cover_bar(&window, &root);
+        gui::set_content(&window, &root);
 
         let now = Now::get();
         let selected = now.today;
@@ -347,22 +343,4 @@ impl App {
         drop(st);
         self.render_clock();
     }
-}
-
-/// Let the (transparent) window cover the bar too, with the panel kept just
-/// below it. The pointer is then over us, not waybar, while the calendar is
-/// open: the clock's own tooltip goes away instead of showing on top of the
-/// panel, and a second click on the clock lands on the backdrop, which
-/// closes the window as before. Only when we know how tall the bar is;
-/// otherwise the window stays below it.
-fn cover_bar(window: &gtk::ApplicationWindow, panel: &gtk::Box) {
-    if !gtk4_layer_shell::is_supported() {
-        return;
-    }
-    let Some(bar) = hypr::reserved_top().filter(|&h| h > 0) else {
-        return;
-    };
-    // -1: ignore the other surfaces' exclusive zones (the bar's).
-    window.set_exclusive_zone(-1);
-    panel.set_margin_top(bar);
 }
