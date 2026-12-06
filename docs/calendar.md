@@ -34,12 +34,15 @@ See the [top-level README](../README.md#build-and-install).
 
 ### Waybar
 
-Keep waybar's own `clock` module for the time in the bar, and open the calendar from it:
+Keep waybar's own `clock` module for the time in the bar, and open the calendar from it. The calendar
+replaces the clock's tooltip, and a `format-alt` would also toggle on the same click, so leave both out:
 
 ```jsonc
 "clock": {
-  "on-click": "pkill -x calendar || ~/.local/bin/calendar",
-  …
+  "format": "{:%a %b %d  %H:%M:%S}",
+  "interval": 1,
+  "tooltip": false,
+  "on-click": "pkill -x calendar || ~/.local/bin/calendar"
 }
 ```
 
