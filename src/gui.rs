@@ -16,6 +16,7 @@ use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::Program;
+use crate::lock::{self, Acquired, Lock};
 
 /// Which of GTK's renderers draws the window. Most of the time to the first
 /// frame goes into the renderer: measured here (`UTILS_TRACE=1`), a panel is
@@ -84,6 +85,9 @@ pub fn trace(stage: &str) {
 ///
 /// SIGTERM / SIGINT / SIGHUP close the window as Esc would: that's how a bar
 /// icon's `pkill -x <name>` closes it, with the same clean-up.
+///
+/// Only one of the utilities' panels is open at a time: opening one closes
+/// the others (see [`take_the_screen`]).
 pub fn run<T: 'static>(
     program: Program,
     style: &Path,
@@ -92,6 +96,7 @@ pub fn run<T: 'static>(
     // No application id: we don't want D-Bus uniqueness, and leaving it unset
     // keeps the Wayland app_id as the program name.
     let app = gtk::Application::new(None::<&str>, gio::ApplicationFlags::NON_UNIQUE);
+    let _panel = take_the_screen(program);
     let style: PathBuf = style.to_owned();
     let build = RefCell::new(Some(build));
     let keep: RefCell<Option<(T, Option<gio::FileMonitor>)>> = RefCell::default();
@@ -135,6 +140,43 @@ pub fn run<T: 'static>(
     });
     // Our own CLI is parsed in main; don't let GTK see it.
     app.run_with_args::<&str>(&[])
+}
+
+/// `$XDG_RUNTIME_DIR/utils`: a `<program>.panel` lock for every open panel,
+/// held (with its pid inside) for as long as the panel is up.
+fn panels_dir() -> PathBuf {
+    crate::paths::runtime_dir().join("utils")
+}
+
+/// Claim the screen for `program`'s panel: take its panel lock, and close
+/// every other utility's open panel, with the SIGTERM that closes it as Esc
+/// would. Returns the lock, to hold while the panel is up. Best effort: if
+/// the locks can't be had, panels just don't close each other.
+fn take_the_screen(program: Program) -> Option<Lock> {
+    let dir = panels_dir();
+    let mine = match lock::acquire(&dir.join(format!("{}.panel", program.name))) {
+        Ok(Acquired::Mine(lock)) => Some(lock),
+        // Another panel of the same program (screencast's window and its
+        // trimmer, say) is the program's own business.
+        Ok(Acquired::Busy(_)) | Err(_) => None,
+    };
+    let own_file = format!("{}.panel", program.name);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return mine;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !name.ends_with(".panel") || name == own_file {
+            continue;
+        }
+        // Free means that panel's gone (the lock goes with its process);
+        // taking it for a moment to find out does no harm.
+        if let Ok(Acquired::Busy(pid)) = lock::acquire(&entry.path()) {
+            lock::signal(pid, libc::SIGTERM);
+        }
+    }
+    mine
 }
 
 /// An overlay surface, like rofi: it covers the screen (but not the bar, so

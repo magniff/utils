@@ -37,6 +37,9 @@ Each program is a `Program { name, css }`. Its name is the binary, the window's 
 layer-shell namespace (for Hyprland layer rules) and its directory under `$XDG_CONFIG_HOME` and
 `$XDG_RUNTIME_DIR`. `css` is its own stylesheet, loaded on top of `style/base.css`.
 
+Only one panel is open at a time: opening one closes any other (each open panel holds a lock in
+`$XDG_RUNTIME_DIR/utils`, and a new one sends the others the SIGTERM that closes them like Esc).
+
 A new utility is a new `src/bin/<name>/main.rs` that declares its `Program` and calls `utils::gui::run`
 with a builder that makes the window (`gui::window`) and sets its panel (`gui::set_content`).
 
