@@ -1,11 +1,13 @@
 //! What a click on the bar icon opens while recording: a panel with the time
 //! so far and a Stop button. Once stopped and the file is finished, the same
 //! window turns into the trimmer: the recording, and a timeline whose start
-//! and end handles can be dragged, the preview following the handle.
+//! and end handles can be dragged, the preview following the handle, and
+//! the name to save it as. Save keeps what's selected (all of it, if
+//! nothing's cut off) under that name; Esc leaves the recording as it was.
 
 use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
@@ -42,8 +44,9 @@ pub struct Options {
     pub current: Option<Current>,
 }
 
-/// Runs until the window closes; returns the cut to make, if Save trimmed
-/// was chosen. (The caller makes it, after the window has gone.)
+/// Runs until the window closes; returns the cut to make, if Save was
+/// chosen with something cut off. (The caller makes it, after the window
+/// has gone.)
 pub fn run(opts: Options) -> Option<Request> {
     let style = opts.style.clone();
     let request: Rc<RefCell<Option<Request>>> = Rc::default();
@@ -127,7 +130,7 @@ impl Review {
         });
         self.window.add_controller(keys);
 
-        // However the window goes (Esc, Keep, the bar toggle's SIGTERM), a
+        // However the window goes (Esc, the bar toggle's SIGTERM), a
         // recording under review is kept as it is and reported.
         let this = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
@@ -280,13 +283,15 @@ struct TrimState {
     /// What's being dragged, and how far from it (px) it was grabbed.
     drag: Option<(Grab, f64)>,
     discard_armed: bool,
+    /// Why the name can't be saved under, until it's changed.
+    name_error: Option<String>,
     /// Kept, trimmed or discarded: reported already.
     resolved: bool,
 }
 
 struct Trimmer {
     path: PathBuf,
-    /// Where Save trimmed leaves its request.
+    /// Where Save leaves its request for a cut.
     request: Rc<RefCell<Option<Request>>>,
     window: gtk::ApplicationWindow,
     root: gtk::Box,
@@ -302,6 +307,9 @@ struct Trimmer {
     end_label: gtk::Label,
     length_label: gtk::Label,
     status: gtk::Label,
+    /// The name to save as, without the extension.
+    name: gtk::Entry,
+    timeline: gtk::Overlay,
     discard: gtk::Box,
     discard_label: gtk::Label,
     st: RefCell<TrimState>,
@@ -361,6 +369,8 @@ impl Trimmer {
         track.set_hexpand(true);
         let timeline = gtk::Overlay::new();
         timeline.add_css_class("timeline");
+        // It has the keyboard, unless the name is being typed.
+        timeline.set_focusable(true);
         timeline.set_child(Some(&track));
         let part = |classes: &[&str]| {
             let b = hbox(classes);
@@ -383,7 +393,22 @@ impl Trimmer {
         let status = label("", &["status"]);
         status.set_hexpand(true);
         footer.append(&status);
-        footer.append(&label("Space play · ←→ seek · [ ] set start / end", &["keys"]));
+        footer.append(&label(
+            "Space play · ←→ seek · [ ] set start / end · Esc keep as is",
+            &["keys"],
+        ));
+
+        // The name to save as: the recording's own, until it's changed.
+        let name = gtk::Entry::new();
+        name.add_css_class("name");
+        name.set_text(path.file_stem().map(|s| s.to_string_lossy()).as_deref().unwrap_or(""));
+        name.set_width_chars(30);
+        name.set_tooltip_text(Some("The name to save the recording as"));
+        let save_as = hbox(&["save-as"]);
+        save_as.append(&name);
+        let ext = label(".mp4", &["ext"]);
+        ext.set_valign(gtk::Align::Center);
+        save_as.append(&ext);
 
         root.append(&header);
         root.append(&preview);
@@ -401,13 +426,7 @@ impl Trimmer {
                 }
             });
             let w = weak.clone();
-            let (keep, _) = gui::action(&["keep"], "Keep whole", Some("Esc"), move || {
-                if let Some(t) = w.upgrade() {
-                    t.window.close();
-                }
-            });
-            let w = weak.clone();
-            let (save, _) = gui::action(&["save", "primary"], "Save trimmed", Some("Enter"), move || {
+            let (save, _) = gui::action(&["save", "primary"], "Save", Some("Enter"), move || {
                 if let Some(t) = w.upgrade() {
                     t.save();
                 }
@@ -417,7 +436,7 @@ impl Trimmer {
             spacer.set_hexpand(true);
             actions.append(&discard);
             actions.append(&spacer);
-            actions.append(&keep);
+            actions.append(&save_as);
             actions.append(&save);
             Trimmer {
                 path,
@@ -436,6 +455,8 @@ impl Trimmer {
                 end_label,
                 length_label,
                 status,
+                name,
+                timeline: timeline.clone(),
                 discard,
                 discard_label,
                 st: RefCell::default(),
@@ -443,12 +464,22 @@ impl Trimmer {
             }
         });
         t.connect(&timeline);
+        t.timeline.grab_focus();
         t.media_ready();
         t.render();
         t
     }
 
     fn connect(self: &Rc<Self>, timeline: &gtk::Overlay) {
+        let this = Rc::downgrade(self);
+        self.name.connect_changed(move |_| {
+            if let Some(t) = this.upgrade()
+                && t.st.borrow_mut().name_error.take().is_some()
+            {
+                t.render();
+            }
+        });
+
         let drag = gtk::GestureDrag::new();
         drag.set_button(gdk::BUTTON_PRIMARY);
         let this = Rc::downgrade(self);
@@ -594,6 +625,8 @@ impl Trimmer {
     }
 
     fn drag_begin(&self, x: f64) {
+        // Back from the name, if that's where the keyboard was.
+        self.timeline.grab_focus();
         let st = self.st.borrow();
         if st.duration == 0 {
             return;
@@ -674,7 +707,10 @@ impl Trimmer {
         }
         let trimmed = ready && (st.start > EDGE || st.end < st.duration - EDGE);
         set_class(&self.root, "trimmed", trimmed);
-        if st.discard_armed {
+        set_class(&self.status, "error", st.name_error.is_some());
+        if let Some(e) = &st.name_error {
+            self.status.set_text(e);
+        } else if st.discard_armed {
             self.status.set_text("press Del again to delete the recording");
         } else if ready {
             let state = if self.media.is_playing() { "▶" } else { "❚❚" };
@@ -689,6 +725,17 @@ impl Trimmer {
         use gdk::Key as K;
         let small = mods.contains(gdk::ModifierType::SHIFT_MASK);
         let step = if small { 100_000 } else { 1_000_000 };
+        // Typing the name, the keys are the entry's, but for these two.
+        if gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|w| w.is_ancestor(&self.name)) {
+            match key {
+                K::Return | K::KP_Enter => self.save(),
+                K::Escape => {
+                    self.timeline.grab_focus();
+                }
+                _ => return false,
+            }
+            return true;
+        }
         match key {
             K::Escape | K::q => self.window.close(),
             K::Return | K::KP_Enter => self.save(),
@@ -785,19 +832,47 @@ impl Trimmer {
         self.window.close();
     }
 
-    /// Hand the cut over and close: it's made in the background, after the
-    /// window has gone, so nothing here waits for it.
+    /// Save what's selected under the name given, and close. Nothing cut
+    /// off: the file only needs the name. Otherwise the cut is handed over:
+    /// it's made in the background, after the window has gone, so nothing
+    /// here waits for it.
     fn save(&self) {
+        let output = match save_path(&self.path, &self.name.text()) {
+            Ok(output) => output,
+            Err(e) => {
+                self.st.borrow_mut().name_error = Some(e);
+                self.name.grab_focus();
+                self.render();
+                return;
+            }
+        };
         let mut st = self.st.borrow_mut();
-        // Nothing cut off (or nothing known yet): keep it as it is.
-        if st.duration == 0 || (st.start <= EDGE && st.end >= st.duration - EDGE) {
+        let whole = st.duration == 0 || (st.start <= EDGE && st.end >= st.duration - EDGE);
+        if whole {
+            if output != self.path
+                && let Err(e) = fs::rename(&self.path, &output)
+            {
+                st.name_error = Some(format!("cannot rename it: {e}"));
+                drop(st);
+                self.render();
+                return;
+            }
+            st.resolved = true;
+            let duration = if st.duration > 0 {
+                st.duration
+            } else {
+                self.media.duration().max(0)
+            };
             drop(st);
+            self.media.pause();
+            record::notify_saved(&output, Duration::from_micros(duration as u64));
             self.window.close();
             return;
         }
         st.resolved = true;
         *self.request.borrow_mut() = Some(Request {
             path: self.path.clone(),
+            output,
             start: st.start,
             end: st.end,
         });
@@ -824,6 +899,29 @@ impl Trimmer {
     }
 }
 
+/// Where to save `original` as `name` (typed without the extension, or with
+/// it): next to it, or an error to show.
+fn save_path(original: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    let name = name
+        .strip_suffix(".mp4")
+        .or_else(|| name.strip_suffix(".MP4"))
+        .unwrap_or(name)
+        .trim();
+    if name.is_empty() {
+        return Err("give the recording a name".into());
+    }
+    if name.contains('/') || name.contains('\0') || name == "." || name == ".." {
+        return Err(format!("“{name}” can't be a file name"));
+    }
+    let dir = original.parent().unwrap_or(Path::new("."));
+    let output = dir.join(format!("{name}.mp4"));
+    if output != original && output.exists() {
+        return Err(format!("{name}.mp4 is there already: pick another name"));
+    }
+    Ok(output)
+}
+
 /// `1:02.35`.
 fn clock(us: i64) -> String {
     let cs = us.max(0) / 10_000;
@@ -832,6 +930,28 @@ fn clock(us: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn save_path() {
+        use std::path::Path;
+        let dir = std::env::temp_dir().join(format!("screencast-name-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("screencast_1.mp4");
+        std::fs::write(&original, b"").unwrap();
+        std::fs::write(dir.join("taken.mp4"), b"").unwrap();
+        let ok = |name: &str| super::save_path(&original, name).unwrap();
+
+        assert_eq!(ok("screencast_1"), original);
+        assert_eq!(ok("screencast_1.mp4"), original);
+        assert_eq!(ok("  demo  "), dir.join("demo.mp4"));
+        assert_eq!(ok("demo.mp4"), dir.join("demo.mp4"));
+        assert_eq!(ok("bug report v2"), dir.join("bug report v2.mp4"));
+        for bad in ["", "  ", ".mp4", "a/b", "..", "taken", "taken.mp4"] {
+            assert!(super::save_path(&original, bad).is_err(), "{bad:?}");
+        }
+        assert!(super::save_path(Path::new("/nowhere/x.mp4"), "y").is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn clock() {
         assert_eq!(super::clock(62_350_000), "1:02.35");

@@ -1,5 +1,6 @@
-//! Cutting a recording down to the chosen range with ffmpeg, in place of
-//! the original.
+//! Cutting a recording down to the chosen range with ffmpeg, into the file
+//! the trimmer named (the original's place by default; under another name,
+//! the original goes once the cut is there).
 //!
 //! By default the video is copied, not re-encoded, so it takes a moment
 //! whatever the length. A copy can only begin at a keyframe (the recorder
@@ -31,9 +32,11 @@ use utils::paths;
 /// How often the bar's percentage may change.
 const REDRAW: Duration = Duration::from_millis(250);
 
-/// What the trimmer asked for: `path` cut to `[start, end)` µs.
+/// What the trimmer asked for: `path` cut to `[start, end)` µs, saved as
+/// `output` (which may be `path` itself).
 pub struct Request {
     pub path: PathBuf,
+    pub output: PathBuf,
     pub start: i64,
     pub end: i64,
 }
@@ -73,7 +76,7 @@ pub fn run(req: Request, exact: bool, encoder: Option<String>, quality: encode::
         "Saving the trimmed recording",
         &format!(
             "{}\n{} · in the background",
-            paths::tilde(&req.path),
+            paths::tilde(&req.output),
             record::duration(length)
         ),
     );
@@ -88,8 +91,12 @@ pub fn run(req: Request, exact: bool, encoder: Option<String>, quality: encode::
     show(Icon::Idle);
     match result {
         Ok(()) => {
-            eprintln!("screencast: trimmed {}", req.path.display());
-            record::notify_saved(&req.path, length);
+            eprintln!(
+                "screencast: trimmed {} into {}",
+                req.path.display(),
+                req.output.display()
+            );
+            record::notify_saved(&req.output, length);
         }
         Err(e) => {
             eprintln!("screencast: cannot trim {}: {e}", req.path.display());
@@ -205,7 +212,14 @@ fn cut_with(req: &Request, method: &Method, progress: &mut impl FnMut(u32)) -> R
         return Err(why.trim().to_owned());
     }
     progress(100);
-    fs::rename(&tmp, &req.path).map_err(|e| format!("cannot replace {}: {e}", req.path.display()))
+    fs::rename(&tmp, &req.output).map_err(|e| format!("cannot write {}: {e}", req.output.display()))?;
+    // Saved under another name: the whole recording isn't wanted any more.
+    if req.output != req.path
+        && let Err(e) = fs::remove_file(&req.path)
+    {
+        eprintln!("screencast: cannot remove {}: {e}", req.path.display());
+    }
+    Ok(())
 }
 
 fn args(input: &Path, output: &Path, start: i64, end: i64, method: &Method) -> Vec<String> {
@@ -314,6 +328,7 @@ mod tests {
             }
             let req = super::Request {
                 path: path.clone(),
+                output: path.clone(),
                 start: 1_000_000,
                 end: ((expected - 0.5) * 1e6) as i64,
             };

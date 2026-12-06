@@ -62,10 +62,12 @@
  *      │  └─ box.handle.start / box.handle.end
  *      ├─ box.actions
  *      │  ├─ box.action.discard     (+ .armed after the first press)
- *      │  ├─ box.action.keep
+ *      │  ├─ box.save-as
+ *      │  │  ├─ entry.name          the name to save as
+ *      │  │  └─ label.ext           ".mp4"
  *      │  └─ box.action.save.primary
- *      │     (each: label.label, label.hint)
- *      └─ box.footer (as above)
+ *      │     (each action: label.label, label.hint)
+ *      └─ box.footer (as above; label.status + .error when the name won't do)
  *
  */
 
@@ -312,13 +314,24 @@
   font-weight: bold;
 }
 
-/* "Save trimmed" only stands out once something is cut. */
-.trim:not(.trimmed) .action.save {
-  background: @surface;
-  border-color: @border;
+/* The name to save as, right before Save. */
+.save-as {
+  margin-left: 8px;
 }
 
-.trim:not(.trimmed) .action.save .label {
+.save-as entry.name {
+  padding: 6px 10px;
+}
+
+.save-as .ext {
   color: @subtle;
-  font-weight: normal;
+  margin-left: 6px;
+}
+
+.timeline:focus-visible {
+  outline: none;
+}
+
+.status.error {
+  color: @bad;
 }
