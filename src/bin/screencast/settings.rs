@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use crate::audio::Pick;
 use crate::encode::Quality;
 use crate::monitors::Monitor;
 
@@ -19,6 +20,10 @@ pub struct Settings {
     pub height: Option<u32>,
     pub fps: u32,
     pub quality: Quality,
+    /// The system's sound: what an output plays.
+    pub system: Pick,
+    /// A microphone.
+    pub mic: Pick,
 }
 
 impl Default for Settings {
@@ -28,6 +33,8 @@ impl Default for Settings {
             height: None,
             fps: 60,
             quality: Quality::default(),
+            system: Pick::Off,
+            mic: Pick::Off,
         }
     }
 }
@@ -55,6 +62,8 @@ impl Settings {
                 "height" => s.height = value.parse().ok().filter(|h| *h > 0),
                 "fps" => s.fps = value.parse().ok().filter(|f| *f > 0).unwrap_or(s.fps),
                 "quality" => s.quality = Quality::from_name(value).unwrap_or(s.quality),
+                "system" => s.system = Pick::from_name(value),
+                "mic" => s.mic = Pick::from_name(value),
                 _ => {}
             }
         }
@@ -67,11 +76,13 @@ impl Settings {
             fs::create_dir_all(dir)?;
         }
         let text = format!(
-            "output={}\nheight={}\nfps={}\nquality={}\n",
+            "output={}\nheight={}\nfps={}\nquality={}\nsystem={}\nmic={}\n",
             self.output.as_deref().unwrap_or(""),
             self.height.unwrap_or(0),
             self.fps,
-            self.quality.name()
+            self.quality.name(),
+            self.system.name(),
+            self.mic.name()
         );
         fs::write(path, text)
     }
@@ -160,12 +171,16 @@ mod tests {
             height: Some(1080),
             fps: 30,
             quality: Quality::Compact,
+            system: Pick::Default,
+            mic: Pick::Named("alsa_input.usb-mic".into()),
         };
-        let text = "output=DP-2\nheight=1080\nfps=30\nquality=compact\n".to_string();
-        assert_eq!(Settings::parse(&text), s);
+        let text = "output=DP-2\nheight=1080\nfps=30\nquality=compact\nsystem=default\nmic=alsa_input.usb-mic\n";
+        assert_eq!(Settings::parse(text), s);
         assert_eq!(Settings::parse("height=0\nfps=x\nquality=?\n"), Settings::default());
         // Settings saved before there was a quality setting.
         assert_eq!(Settings::parse("fps=30\n").quality, Quality::Balanced);
+        // …or sound: none.
+        assert_eq!(Settings::parse("fps=30\n").mic, Pick::Off);
     }
 
     #[test]

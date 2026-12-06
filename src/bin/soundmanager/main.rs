@@ -1,5 +1,4 @@
 mod baricon;
-mod meter;
 mod pulse;
 mod ui;
 

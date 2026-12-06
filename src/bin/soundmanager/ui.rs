@@ -18,8 +18,8 @@ use gtk::{gdk, glib};
 use tokio::sync::mpsc;
 use utils::gui::{self, label, list_row, scrolled, select_in};
 
-use crate::meter;
 use crate::pulse::{self, Action, Card, Device, Direction, Job, MAX_VOLUME, Outcome, Snapshot, Stream};
+use utils::meter::{self, FRAME, LevelBar, Levels};
 
 /// Coalesce bursts of `pactl subscribe` events into one reload.
 const DEBOUNCE: Duration = Duration::from_millis(50);
@@ -30,10 +30,6 @@ const MESSAGE: Duration = Duration::from_secs(3);
 /// How long a value we just set wins over what the server reports, while
 /// the change is still on its way (afterwards the server's word is final).
 const SETTLE: Duration = Duration::from_millis(1500);
-/// Level meter redraw interval (~30 fps).
-const FRAME: Duration = Duration::from_millis(33);
-/// How fast a level meter falls back, in meter-widths per second.
-const FALLOFF: f64 = 1.2;
 /// Meter level (on its −60…0 dB scale) above which a device counts as
 /// sounding: −42 dBFS, above a typical mic's idle noise floor.
 const SOUNDING: f64 = 0.3;
@@ -209,13 +205,10 @@ struct Meters {
     tx: mpsc::UnboundedSender<meter::Reading>,
     /// Running captures by device name, with the source each one records.
     tasks: RefCell<HashMap<String, (String, tokio::task::JoinHandle<()>)>>,
-    /// Highest peak per device since the last frame.
-    peaks: RefCell<HashMap<String, f32>>,
-    /// What each device's meter shows now (0 – 1), falling off smoothly.
-    shown: RefCell<HashMap<String, f64>>,
+    /// What each device's meter shows, by device name.
+    levels: RefCell<Levels>,
     /// The meter widgets of the rows currently in the list.
     widgets: RefCell<Vec<(String, gtk::ListBoxRow, LevelBar)>>,
-    last_frame: Cell<Instant>,
 }
 
 impl Drop for Meters {
@@ -315,10 +308,8 @@ impl App {
         let meters = meters.then(|| Meters {
             tx: reading_tx,
             tasks: RefCell::default(),
-            peaks: RefCell::default(),
-            shown: RefCell::default(),
+            levels: RefCell::default(),
             widgets: RefCell::default(),
-            last_frame: Cell::new(Instant::now()),
         });
 
         let app = Rc::new(Self {
@@ -482,12 +473,10 @@ impl App {
         }
         let this = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            while let Some((device, peak)) = rx.recv().await {
+            while let Some(reading) = rx.recv().await {
                 let Some(this) = this.upgrade() else { break };
                 let Some(m) = &this.meters else { break };
-                let mut peaks = m.peaks.borrow_mut();
-                let p = peaks.entry(device).or_insert(0.0);
-                *p = p.max(peak);
+                m.levels.borrow_mut().add(reading);
             }
         });
         let this = Rc::downgrade(self);
@@ -504,20 +493,10 @@ impl App {
         let Some(m) = &self.meters else {
             return;
         };
-        let now = Instant::now();
-        let dt = now.duration_since(m.last_frame.replace(now)).as_secs_f64();
-        let peaks = std::mem::take(&mut *m.peaks.borrow_mut());
-        let mut shown = m.shown.borrow_mut();
-        // Jump up to a new peak at once, fall back gently.
-        for (device, level) in shown.iter_mut() {
-            let fresh = peaks.get(device).map_or(0.0, |p| meter::scale(*p));
-            *level = fresh.max(*level - FALLOFF * dt).max(0.0);
-        }
-        for (device, peak) in &peaks {
-            shown.entry(device.clone()).or_insert_with(|| meter::scale(*peak));
-        }
+        let mut levels = m.levels.borrow_mut();
+        levels.frame();
         for (device, row, bar) in m.widgets.borrow().iter() {
-            let level = shown.get(device).copied().unwrap_or(0.0);
+            let level = levels.get(device);
             bar.set(level);
             let sounding = level >= SOUNDING;
             if row.has_css_class("sounding") != sounding {
@@ -554,11 +533,17 @@ impl App {
         });
         for (device, source) in wanted {
             if let std::collections::hash_map::Entry::Vacant(slot) = tasks.entry(device) {
-                let task = meter::spawn(&self.rt, slot.key().clone(), source.clone(), m.tx.clone());
+                let task = meter::spawn(
+                    &self.rt,
+                    crate::PROGRAM.name,
+                    slot.key().clone(),
+                    source.clone(),
+                    m.tx.clone(),
+                );
                 slot.insert((source, task));
             }
         }
-        m.shown.borrow_mut().retain(|d, _| tasks.contains_key(d));
+        m.levels.borrow_mut().retain(|d| tasks.contains_key(d));
     }
 
     fn start(self: &Rc<Self>) {
@@ -1133,8 +1118,8 @@ impl App {
             }
         }
         let level = self.meters.as_ref().map(|m| {
-            let bar = LevelBar::new();
-            bar.set(m.shown.borrow().get(&dev.name).copied().unwrap_or(0.0));
+            let bar = LevelBar::default();
+            bar.set(m.levels.borrow().get(&dev.name));
             m.widgets
                 .borrow_mut()
                 .push((dev.name.clone(), row.clone(), bar.clone()));
@@ -1291,38 +1276,6 @@ impl App {
                 let active = s.snap.cards.iter().filter(|c| c.active != "off").count();
                 format!("{active} of {} cards active", s.snap.cards.len())
             }
-        }
-    }
-}
-
-/// A live signal level: a `.level` track with a `.fill` inside, sized in code
-/// (everything else about it is CSS).
-#[derive(Clone)]
-struct LevelBar {
-    track: gtk::Box,
-    fill: gtk::Box,
-}
-
-impl LevelBar {
-    fn new() -> Self {
-        let track = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        track.add_css_class("level");
-        let fill = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        fill.add_css_class("fill");
-        fill.set_halign(gtk::Align::Start);
-        track.append(&fill);
-        Self { track, fill }
-    }
-
-    /// Show `level` (0 – 1) of the track's width.
-    fn set(&self, level: f64) {
-        let width = match self.track.width() {
-            0 => 90, // not laid out yet: the default theme's width
-            w => w,
-        };
-        let px = (level * width as f64).round() as i32;
-        if self.fill.width_request() != px {
-            self.fill.set_size_request(px, -1);
         }
     }
 }

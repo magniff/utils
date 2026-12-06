@@ -21,6 +21,7 @@ src/
   gui.rs                the one-window GTK app, the layer-shell overlay, theme loading, widget helpers
   cli.rs                --style / --dump-css / --help, shared by every program
   bar.rs                waybar icons: writing them, signalling waybar, the icon palette
+  meter.rs              live sound level meters (soundmanager's devices, screencast's sound)
   lock.rs paths.rs process.rs   lock files, XDG directories, child processes and notifications
   style/base.css      the shared theme: palette, panel, lists, entries, buttons, status line
   bin/

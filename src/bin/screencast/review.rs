@@ -319,8 +319,8 @@ struct Trimmer {
 
 impl Trimmer {
     fn build(window: gtk::ApplicationWindow, path: PathBuf, request: Rc<RefCell<Option<Request>>>) -> Rc<Self> {
+        // Sound and all, if it was recorded with some.
         let media = gtk::MediaFile::for_filename(&path);
-        media.set_muted(true);
 
         let root = vbox(&["root", "trim"]);
         let header = hbox(&["header"]);

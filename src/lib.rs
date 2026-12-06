@@ -9,6 +9,7 @@
 //! * [`cli`]: the command-line handling every program has (`--style`,
 //!   `--dump-css`, `--help`);
 //! * [`bar`]: writing a waybar icon and telling waybar to redraw it;
+//! * [`meter`]: live sound levels, measured and shown;
 //! * [`lock`], [`paths`], [`process`]: lock files, XDG directories, child
 //!   processes and desktop notifications;
 
@@ -16,6 +17,7 @@ pub mod bar;
 pub mod cli;
 pub mod gui;
 pub mod lock;
+pub mod meter;
 pub mod paths;
 pub mod process;
 
