@@ -2,7 +2,7 @@
 name = "utils"
 version = "0.1.0"
 edition = "2024"
-description = "Rofi-style desktop utilities for Hyprland: airhub (Wi-Fi + Bluetooth), soundmanager (audio devices), screencast (screen recorder) and calendar (month view), sharing one look and one GTK shell"
+description = "Rofi-style desktop utilities for Hyprland: airhub (Wi-Fi + Bluetooth), soundmanager (audio devices), screencast (screen recorder) and calendar (month view with todos), sharing one look and one GTK shell"
 license-file = "LICENSE"
 default-run = "airhub"
 
@@ -24,6 +24,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 libc = "0.2"
+rusqlite = "0.43.0"
 
 [profile.release]
 strip = true

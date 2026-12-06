@@ -8,7 +8,7 @@ one GTK shell and one look.
 | `airhub`       | Wi-Fi + Bluetooth hub (iwd / NetworkManager, BlueZ), with QR-code sharing    | [docs/airhub.md](docs/airhub.md)             |
 | `soundmanager` | sound devices, apps and cards (PipeWire / PulseAudio), with a waybar icon    | [docs/soundmanager.md](docs/soundmanager.md) |
 | `screencast`   | screen recorder with a trimmer and a waybar icon                             | [docs/screencast.md](docs/screencast.md)     |
-| `calendar`     | month view dropping down from the waybar clock (replaces gsimplecal)         | [docs/calendar.md](docs/calendar.md)         |
+| `calendar`     | month view with per-day todos (SQLite), opened from the waybar clock         | [docs/calendar.md](docs/calendar.md)         |
 
 `airhub-iwd-secret` is airhub's tiny root helper for reading saved iwd passphrases (see
 [docs/airhub.md](docs/airhub.md#sharing-a-wi-fi-network)).
@@ -69,7 +69,7 @@ GTK's inspector helps too: `GTK_DEBUG=interactive <program>`.
 ## Requirements
 
 GTK 4 (≥ 4.12) and gtk4-layer-shell (`pacman -S gtk4 gtk4-layer-shell`) on a Wayland compositor; each
-program's own needs (iwd/NetworkManager/BlueZ, pactl, wf-recorder/ffmpeg, …) are listed in its docs.
+program's own needs (iwd/NetworkManager/BlueZ, pactl, wf-recorder/ffmpeg, SQLite, …) are listed in its docs.
 
 ## License
 

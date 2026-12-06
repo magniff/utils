@@ -4,8 +4,8 @@
  *
  * Widget tree (CSS node name, then classes):
  *
- *   window.app.calendar › box.backdrop   (the panel hangs from the top)
- *   └─ box.root
+ *   window.app.calendar › box.backdrop
+ *   └─ overlay.root › box.body    (the confirmation goes over the body)
  *      ├─ box.header
  *      │  ├─ label.nav.prev        "‹"
  *      │  ├─ label.title           "December 2026" (a click: back to today)
@@ -16,18 +16,53 @@
  *      │  ├─ label.weekday × 7     "Mo" … "Su" (+ .weekend)
  *      │  ├─ label.week × 6        ISO week numbers (+ .current for the
  *      │  │                          selected day's week)
- *      │  └─ label.day × 42        (+ .outside for the days of the months
- *      │                             around, .weekend, .today, .selected)
+ *      │  └─ box.day × 42          (+ .outside for the days of the months
+ *      │     │                       around, .weekend, .today, .selected;
+ *      │     │                       .has-todos with some open, .overdue when
+ *      │     │                       that's before today, .all-done)
+ *      │     ├─ label.num
+ *      │     └─ box.dot             shows with todos
+ *      ├─ box.todos                 the selected day's todos
+ *      │  ├─ box.todo-header
+ *      │  │  ├─ label.todo-title    "Todo · Sun 6 Dec · 2 open"
+ *      │  │  └─ label.left-open     "↶ open on 30 Nov" (a click goes there)
+ *      │  ├─ scrolledwindow.todos
+ *      │  │  └─ list.items.todos
+ *      │  │     └─ row.todo × n     (+ .done, .editing; :selected when picked)
+ *      │  │        └─ box.content
+ *      │  │           ├─ box.indicator   the tick box
+ *      │  │           ├─ label.text
+ *      │  │           ├─ label.row-button.edit     "✎"
+ *      │  │           └─ label.row-button.remove   "×"
+ *      │  └─ entry.todo-entry       (+ .editing with a todo's text in it)
  *      └─ box.footer
- *         ├─ label.status          the selected day: weekday, week, day of
- *         │                          the year, how far from today
- *         └─ label.keys
+ *         ├─ label.status          the selected day: week, day of
+ *         │                          the year, how far from today (+ .error
+ *         │                          when the database failed)
+ *         └─ stack › label.keys × 4   key hints: the grid's, the entry's, with
+ *                                       a todo picked, editing
+ *
+ *   (over box.body, while a removal is being confirmed)
+ *   box.confirm-backdrop
+ *   └─ box.confirm-card
+ *      ├─ label.title              "Remove this todo?"
+ *      ├─ label.todo-text
+ *      └─ box.buttons
+ *         ├─ box.action.cancel     "Cancel" "Esc"
+ *         └─ box.action.remove.primary   "Remove" "⏎"
  */
 
-/* Narrower than the other panels, and clear of the bar. */
+/* The panel's padding is on the body, so the confirmation's shade covers
+ * all of it. */
 .root {
   min-width: 0;
-  margin-top: 6px;
+  padding: 0;
+}
+
+/* One width, whatever the day: the grid plus room for the footer. */
+.body {
+  min-width: 580px;
+  padding: 16px;
 }
 
 /* ── header ─────────────────────────────────────────────── */
@@ -130,4 +165,174 @@
 
 .day.today.selected {
   box-shadow: 0 0 0 2px alpha(@bright, 0.85), 0 0 8px alpha(@accent, 0.5);
+}
+
+/* A dot under the number of a day with todos still open: red once it's past,
+ * faint when they're all done. */
+.day .dot {
+  min-width: 4px;
+  min-height: 4px;
+  margin-top: 2px;
+  border-radius: 99px;
+  background: transparent;
+}
+
+.day.has-todos .dot {
+  background: @accent;
+}
+
+.day.overdue .dot {
+  background: @bad;
+}
+
+.day.all-done .dot {
+  background: @faint;
+}
+
+.day.today.has-todos .dot,
+.day.today.all-done .dot {
+  background: #111111;
+}
+
+/* ── the todos ──────────────────────────────────────────── */
+
+.todos {
+  margin-bottom: 12px;
+}
+
+.todo-header {
+  padding: 0 4px 6px;
+  border-bottom: 1px solid @border;
+}
+
+.todo-title {
+  color: @fg;
+  font-weight: bold;
+  font-size: 13px;
+}
+
+.left-open {
+  color: @bad;
+  font-size: 12px;
+  padding: 0 6px;
+  border-radius: 6px;
+}
+
+.left-open:hover {
+  background: @surface;
+}
+
+scrolledwindow.todos {
+  margin-top: 6px;
+  margin-bottom: 8px;
+}
+
+list.todos > row {
+  padding: 5px 8px;
+}
+
+/* The tick box: an outlined square, filled in once done. */
+row.todo .indicator {
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px @subtle;
+}
+
+row.todo.done .indicator {
+  background: @accent;
+  box-shadow: none;
+}
+
+row.todo.done .text {
+  color: @faint;
+  text-decoration: line-through;
+}
+
+/* ✎ and ×: always there, brighter on the row under the pointer or picked. */
+row.todo .row-button {
+  color: @faint;
+  font-size: 15px;
+  min-width: 22px;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-radius: 6px;
+}
+
+row.todo:hover .row-button,
+row.todo:selected .row-button {
+  color: @subtle;
+}
+
+row.todo .row-button.edit:hover {
+  color: @accent;
+  background: @surface;
+}
+
+row.todo .row-button.remove:hover {
+  color: @bad;
+  background: @surface;
+}
+
+/* The todo whose text is in the entry. */
+list.todos > row.todo.editing {
+  box-shadow: inset 2px 0 @accent;
+}
+
+.todo-entry.editing {
+  background: alpha(@accent, 0.08);
+}
+
+/* ── the confirmation ───────────────────────────────────── */
+
+.confirm-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 11px;
+}
+
+.confirm-card {
+  background: #121216;
+  border: 1px solid @border;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  padding: 18px 22px;
+  min-width: 320px;
+}
+
+.confirm-card .title {
+  color: @bright;
+  font-size: 16px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.confirm-card .todo-text {
+  color: @fg;
+  margin-bottom: 16px;
+}
+
+.confirm-card .action.cancel {
+  margin-right: 8px;
+}
+
+.confirm-card .action.remove {
+  background: alpha(@bad, 0.14);
+  border-color: alpha(@bad, 0.6);
+}
+
+.confirm-card .action.remove:hover {
+  background: alpha(@bad, 0.24);
+}
+
+.todos .empty {
+  padding: 8px 4px;
+}
+
+.status.error {
+  color: @bad;
+}
+
+/* The grid takes the keyboard back from the entry: no focus ring. */
+.month:focus-visible {
+  outline: none;
 }
