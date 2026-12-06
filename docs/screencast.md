@@ -46,13 +46,16 @@ H.264 MP4 in `~/Videos`. Run it again (or click the bar icon) to stop.
 - **Stop, then trim:** clicking the bar icon while recording opens a small panel with the time
   so far and a Stop button (Esc leaves it recording). Once stopped, the same window shows the
   recording with a timeline: drag the start and end handles (the preview follows the handle),
-  `Space` plays the selection in a loop. **Save trimmed** closes the window right away and cuts
-  the file in the background, in place of the original. You get a notification when it starts
-  and another when it's done. The video is copied, not re-encoded, so even long recordings take
+  `Space` plays the selection in a loop. Next to **Save** is the name to save it as, the
+  recording's own to begin with; change it there (`.mp4` is added). **Save** (`Enter`) keeps what's
+  selected under that name: with nothing cut off, the file is only renamed; with something cut,
+  the window closes right away and the file is cut in the background, under the new name (the
+  original goes once the cut is there). You get a notification when it starts and another when
+  it's done. The video is copied, not re-encoded, so even long recordings take
   a moment with no loss of quality. A copy can only begin at a keyframe (there's one every
   second), so the file keeps up to a second before the start, and an MP4 edit list tells players
   to skip it. mpv, browsers and most editors do; with `--exact-trim` the cut is re-encoded
-  instead, frame-exact everywhere. **Keep whole** (`Esc`) leaves the file as it is, and
+  instead, frame-exact everywhere. `Esc` leaves the file as it was, under its own name, and
   **Discard** (`Del`, twice) deletes it.
 - **Waybar icon:** a screen with an orange dot. While it records, the screen turns red, the dot
   blinks and the time shows next to it. While a trim is saved, the dot fills up like a pie, with
