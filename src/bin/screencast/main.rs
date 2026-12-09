@@ -1,3 +1,4 @@
+mod audio;
 mod baricon;
 mod encode;
 mod monitors;

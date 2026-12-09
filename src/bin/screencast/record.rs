@@ -1,4 +1,5 @@
-//! The recording itself: wf-recorder writing H.264 into an MP4, until we're
+//! The recording itself: wf-recorder writing H.264 (and AAC, with sound,
+//! see [`crate::audio`]) into an MP4, until we're
 //! told to stop: SIGINT / SIGTERM (`--stop`, Ctrl+C) stop and notify;
 //! SIGUSR1 (the stop panel) stops quietly, as the trimmer takes it from there.
 
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 
+use crate::audio::{self, Capture};
 use crate::baricon::{Bar, Icon};
 use crate::encode;
 use crate::monitors::Monitor;
@@ -25,6 +27,13 @@ const TICK: Duration = Duration::from_millis(100);
 const BLINK: Duration = Duration::from_secs(1);
 /// How long wf-recorder may take to finish the file once asked to stop.
 const FINISH: Duration = Duration::from_secs(20);
+/// wf-recorder reads sound through a buffer of about 85 ms, and stamps it
+/// by counting samples, so a stall longer than that (an encoder busy under
+/// load) loses sound and puts the rest of it early: it drifts ahead of the
+/// picture. With `PULSE_LATENCY_MSEC` set, libpulse asks for the largest
+/// buffer the server allows (seconds) and only this much latency, so a stall
+/// holds the sound back instead and nothing is lost.
+const SOUND_LATENCY_MS: &str = "20";
 
 pub struct Plan {
     pub output: Option<String>,
@@ -36,6 +45,10 @@ pub struct Plan {
     pub encoder: Option<String>,
     /// The size as people read it, "1920×1080".
     pub size: String,
+    /// The sources to record sound from: none, one, or two to mix.
+    pub audio: Vec<String>,
+    /// What they are, "system + mic".
+    pub audio_label: Option<String>,
 }
 
 /// The recording in progress, in `$XDG_RUNTIME_DIR/screencast/current`, for
@@ -100,6 +113,7 @@ impl Plan {
         // Scaling up isn't on offer, nor is "scaling" to the native height.
         let height = s.height.filter(|&h| monitor.is_none_or(|m| h < m.height));
         let size = settings::size_label(monitor, height);
+        let (audio, audio_label) = sound(s);
         Plan {
             output: monitor.map(|m| m.name.clone()),
             height,
@@ -108,8 +122,25 @@ impl Plan {
             dir,
             encoder,
             size,
+            audio,
+            audio_label,
         }
     }
+}
+
+/// The sources to record for the settings' sound picks, and what they are.
+fn sound(s: &Settings) -> (Vec<String>, Option<String>) {
+    if !s.system.is_on() && !s.mic.is_on() {
+        return (Vec::new(), None);
+    }
+    let (outputs, inputs) = audio::devices();
+    let picked = [
+        ("system", audio::source(&s.system, &outputs)),
+        ("mic", audio::source(&s.mic, &inputs)),
+    ];
+    let names: Vec<&str> = picked.iter().filter(|(_, s)| s.is_some()).map(|(n, _)| *n).collect();
+    let sources = picked.into_iter().filter_map(|(_, s)| s).collect();
+    (sources, (!names.is_empty()).then(|| names.join(" + ")))
 }
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -157,6 +188,21 @@ pub fn run(plan: Plan, bar: &Bar, _lock: Lock) -> Result<()> {
     if STOP.load(Ordering::SeqCst) {
         return Ok(());
     }
+    // The sound, set up for as long as the recording lasts (`_capture` goes
+    // at the end of this function, after wf-recorder has finished).
+    let _capture = match Capture::new(&plan.audio) {
+        Ok(capture) => capture,
+        Err(e) => {
+            eprintln!("screencast: no sound: {e:#}");
+            notify(true, "Recording without sound", &format!("{e:#}"));
+            None
+        }
+    };
+    if let Some(c) = &_capture {
+        cmd.arg(format!("--audio={}", c.source()))
+            .args(["-C", "aac"])
+            .env("PULSE_LATENCY_MSEC", SOUND_LATENCY_MS);
+    }
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -171,12 +217,15 @@ pub fn run(plan: Plan, bar: &Bar, _lock: Lock) -> Result<()> {
     );
 
     let started = Instant::now();
-    let summary = format!(
+    let mut summary = format!(
         "{} · {} · {} fps",
         plan.output.as_deref().unwrap_or("screen"),
         plan.size,
         plan.fps
     );
+    if let (Some(label), Some(_)) = (&plan.audio_label, &_capture) {
+        summary += &format!(" · {label}");
+    }
     let current = Current {
         path: file.clone(),
         started: SystemTime::now(),
@@ -374,6 +423,8 @@ mod tests {
             dir: PathBuf::new(),
             encoder: None,
             size: String::new(),
+            audio: Vec::new(),
+            audio_label: None,
         }
     }
 

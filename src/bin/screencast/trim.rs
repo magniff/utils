@@ -235,11 +235,15 @@ fn args(input: &Path, output: &Path, start: i64, end: i64, method: &Method) -> V
     // copying, it starts at the keyframe before, with an edit list for the
     // rest.
     a.extend(["-ss".into(), secs(start), "-i".into(), input.display().to_string()]);
+    // The video, and the sound if it has any.
     a.extend(["-t".into(), secs(end - start), "-map".into(), "0:v:0".into()]);
+    a.extend(["-map", "0:a?"].map(String::from));
     match method {
         Method::Copy => a.extend(["-c", "copy"].map(String::from)),
         Method::Encode { encoder, gpu, quality } => {
             a.extend(encode::ffmpeg_flags(encoder, 60, encode::Speed::Fast, *quality));
+            // Sound is cut finely enough as it is (an AAC frame is 21 ms).
+            a.extend(["-c:a", "copy"].map(String::from));
             if !gpu {
                 a.extend(["-pix_fmt", "yuv420p"].map(String::from));
             }
@@ -264,7 +268,9 @@ mod tests {
     fn cuts_the_range() {
         let a = args(1_500_000, 4_250_000, Method::Copy);
         assert!(
-            a.ends_with("-ss 1.500000 -i /v/a.mp4 -t 2.750000 -map 0:v:0 -c copy -movflags +faststart /v/a.trim.mp4"),
+            a.ends_with(
+                "-ss 1.500000 -i /v/a.mp4 -t 2.750000 -map 0:v:0 -map 0:a? -c copy -movflags +faststart /v/a.trim.mp4"
+            ),
             "{a}"
         );
         let a = args(
@@ -278,7 +284,7 @@ mod tests {
         );
         assert!(a.contains("-ss 1.500000 -i /v/a.mp4 -t 2.750000"), "{a}");
         assert!(
-            a.ends_with("-pix_fmt yuv420p -movflags +faststart /v/a.trim.mp4"),
+            a.ends_with("-c:a copy -pix_fmt yuv420p -movflags +faststart /v/a.trim.mp4"),
             "{a}"
         );
         let a = args(

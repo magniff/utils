@@ -1,18 +1,23 @@
-//! The settings panel: four settings (output, resolution, frame rate,
-//! quality) as rows of choices, ↑/↓ to pick a row, ←/→ (or a click) to change it, Enter
-//! to start recording, Esc to quit.
+//! The settings panel: six settings (output, resolution, frame rate,
+//! quality, system sound, microphone) as rows of choices, ↑/↓ to pick a
+//! row, ←/→ (or a click) to change it, Enter to start recording, Esc to
+//! quit. The two sound rows have a live meter of what they'd record.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
+use crate::audio::{self, Device, Pick};
 use crate::encode::Quality;
 use crate::monitors::Monitor;
 use crate::settings::{self, Resolution, Settings};
+use tokio::sync::mpsc;
 use utils::gui::{self, label, set_class};
+use utils::meter::{self, LevelBar, Levels};
 use utils::paths;
 
 pub struct Options {
@@ -31,10 +36,18 @@ pub fn run(opts: Options) -> Option<Settings> {
     let chosen: Rc<RefCell<Option<Settings>>> = Rc::default();
     let result = chosen.clone();
     let style = opts.style.clone();
+    // For the meters' captures.
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .ok();
+    let handle = rt.as_ref().map(|rt| rt.handle().clone());
     gui::run(crate::PROGRAM, &style, move |gapp| {
-        let ui = App::build(gapp, opts, result);
+        let ui = App::build(gapp, opts, result, handle);
         (ui.window.clone(), ui)
     });
+    drop(rt);
     chosen.take()
 }
 
@@ -45,10 +58,19 @@ enum Row {
     Resolution,
     FrameRate,
     Quality,
+    System,
+    Mic,
 }
 
 impl Row {
-    const ALL: [Row; 4] = [Row::Output, Row::Resolution, Row::FrameRate, Row::Quality];
+    const ALL: [Row; 6] = [
+        Row::Output,
+        Row::Resolution,
+        Row::FrameRate,
+        Row::Quality,
+        Row::System,
+        Row::Mic,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -56,6 +78,8 @@ impl Row {
             Row::Resolution => "Resolution",
             Row::FrameRate => "Frame rate",
             Row::Quality => "Quality",
+            Row::System => "System sound",
+            Row::Mic => "Microphone",
         }
     }
 
@@ -65,6 +89,17 @@ impl Row {
             Row::Resolution => "resolution",
             Row::FrameRate => "fps",
             Row::Quality => "quality",
+            Row::System => "system",
+            Row::Mic => "mic",
+        }
+    }
+
+    /// A sound row's meter key.
+    fn sound(self) -> Option<&'static str> {
+        match self {
+            Row::System => Some("system"),
+            Row::Mic => Some("mic"),
+            _ => None,
         }
     }
 }
@@ -74,7 +109,27 @@ const RECORD: usize = Row::ALL.len();
 
 struct RowWidgets {
     row: gtk::Box,
-    choices: gtk::Box,
+    /// Wrapping onto more lines when they don't fit (device names are long).
+    choices: gtk::FlowBox,
+    /// The sound rows' meter.
+    level: Option<LevelBar>,
+}
+
+/// The sound rows' meters: a capture for each that's on.
+struct Meters {
+    rt: tokio::runtime::Handle,
+    tx: mpsc::UnboundedSender<meter::Reading>,
+    /// Running captures by row key, with the source each one records.
+    tasks: RefCell<HashMap<&'static str, (String, tokio::task::JoinHandle<()>)>>,
+    levels: RefCell<Levels>,
+}
+
+impl Drop for Meters {
+    fn drop(&mut self) {
+        for (_, (_, task)) in self.tasks.borrow_mut().drain() {
+            task.abort();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -85,6 +140,8 @@ struct State {
     height: Option<u32>,
     fps: u32,
     quality: Quality,
+    system: Pick,
+    mic: Pick,
     /// Index into `Row::ALL`, or `RECORD`.
     focus: usize,
 }
@@ -96,13 +153,22 @@ struct App {
     record: gtk::Box,
     status: gtk::Label,
     monitors: Vec<Monitor>,
+    /// Sound devices: outputs (for system sound) and inputs.
+    outputs: Vec<Device>,
+    inputs: Vec<Device>,
+    meters: Option<Meters>,
     dir: PathBuf,
     state: RefCell<State>,
     chosen: Rc<RefCell<Option<Settings>>>,
 }
 
 impl App {
-    fn build(gapp: &gtk::Application, opts: Options, chosen: Rc<RefCell<Option<Settings>>>) -> Rc<Self> {
+    fn build(
+        gapp: &gtk::Application,
+        opts: Options,
+        chosen: Rc<RefCell<Option<Settings>>>,
+        rt: Option<tokio::runtime::Handle>,
+    ) -> Rc<Self> {
         use gtk::Orientation::{Horizontal, Vertical};
 
         let window = gui::window(gapp, crate::PROGRAM, "Screencast");
@@ -129,13 +195,24 @@ impl App {
                 row.add_css_class("setting");
                 row.add_css_class(r.class());
                 let name = label(r.title(), &["name"]);
-                let choices = gtk::Box::new(Horizontal, 0);
+                name.set_valign(gtk::Align::Start);
+                let choices = gtk::FlowBox::new();
                 choices.add_css_class("choices");
                 choices.set_hexpand(true);
+                choices.set_selection_mode(gtk::SelectionMode::None);
+                choices.set_can_focus(false);
+                choices.set_max_children_per_line(32);
+                choices.set_row_spacing(4);
                 row.append(&name);
                 row.append(&choices);
+                let level = r.sound().map(|_| {
+                    let bar = LevelBar::default();
+                    bar.track.set_valign(gtk::Align::Center);
+                    row.append(&bar.track);
+                    bar
+                });
                 settings_box.append(&row);
-                RowWidgets { row, choices }
+                RowWidgets { row, choices, level }
             })
             .collect();
 
@@ -157,6 +234,7 @@ impl App {
         status.set_hexpand(true);
         status.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         let keys = label("↑↓ select · ←→ change · Esc quit", &["keys"]);
+        keys.set_valign(gtk::Align::End);
         let footer = gtk::Box::new(Horizontal, 0);
         footer.add_css_class("footer");
         footer.append(&status);
@@ -187,8 +265,18 @@ impl App {
             height: s.height,
             fps: s.fps,
             quality: s.quality,
+            system: s.system,
+            mic: s.mic,
             focus: RECORD,
         };
+        let (outputs, inputs) = audio::devices();
+        let (reading_tx, reading_rx) = mpsc::unbounded_channel();
+        let meters = rt.map(|rt| Meters {
+            rt,
+            tx: reading_tx,
+            tasks: RefCell::default(),
+            levels: RefCell::default(),
+        });
 
         let app = Rc::new(Self {
             window,
@@ -197,11 +285,15 @@ impl App {
             record,
             status,
             monitors,
+            outputs,
+            inputs,
+            meters,
             dir: opts.dir,
             state: RefCell::new(state),
             chosen,
         });
         app.connect_signals();
+        app.listen_meters(reading_rx);
         app.render();
         app
     }
@@ -285,7 +377,104 @@ impl App {
             height,
             fps,
             quality: st.quality,
+            system: st.system.clone(),
+            mic: st.mic.clone(),
         }
+    }
+
+    /// A sound row's devices.
+    fn sound_devices(&self, row: Row) -> &[Device] {
+        if row == Row::System {
+            &self.outputs
+        } else {
+            &self.inputs
+        }
+    }
+
+    /// A sound row's choices: off, default, then each device.
+    fn sound_pick(&self, row: Row, index: usize) -> Pick {
+        match index {
+            0 => Pick::Off,
+            1 => Pick::Default,
+            i => self
+                .sound_devices(row)
+                .get(i - 2)
+                .map_or(Pick::Default, |d| Pick::Named(d.name.clone())),
+        }
+    }
+
+    fn sound_position(&self, row: Row, pick: &Pick) -> usize {
+        match pick {
+            Pick::Off => 0,
+            Pick::Default => 1,
+            Pick::Named(n) => self
+                .sound_devices(row)
+                .iter()
+                .position(|d| &d.name == n)
+                .map_or(1, |i| i + 2),
+        }
+    }
+
+    // ── meters ──────────────────────────────────────────────
+
+    /// Collect the readings, and redraw the meters every frame.
+    fn listen_meters(self: &Rc<Self>, mut rx: mpsc::UnboundedReceiver<meter::Reading>) {
+        if self.meters.is_none() {
+            return;
+        }
+        let this = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            while let Some(reading) = rx.recv().await {
+                let Some(this) = this.upgrade() else { break };
+                if let Some(m) = &this.meters {
+                    m.levels.borrow_mut().add(reading);
+                }
+            }
+        });
+        let this = Rc::downgrade(self);
+        glib::timeout_add_local(meter::FRAME, move || {
+            let Some(this) = this.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if let Some(m) = &this.meters {
+                let mut levels = m.levels.borrow_mut();
+                levels.frame();
+                for (row, w) in Row::ALL.iter().zip(&this.rows) {
+                    if let (Some(key), Some(bar)) = (row.sound(), &w.level) {
+                        bar.set(levels.get(key));
+                    }
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Meter what each sound row would record now, and nothing else.
+    fn sync_meters(&self) {
+        let Some(m) = &self.meters else {
+            return;
+        };
+        let st = self.state.borrow();
+        let wanted = [
+            ("system", audio::source(&st.system, &self.outputs)),
+            ("mic", audio::source(&st.mic, &self.inputs)),
+        ];
+        drop(st);
+        let mut tasks = m.tasks.borrow_mut();
+        for (key, source) in wanted {
+            let running = tasks.get(key).map(|(s, _)| s.clone());
+            if running == source {
+                continue;
+            }
+            if let Some((_, task)) = tasks.remove(key) {
+                task.abort();
+            }
+            if let Some(source) = source {
+                let task = meter::spawn(&m.rt, crate::PROGRAM.name, key.into(), source.clone(), m.tx.clone());
+                tasks.insert(key, (source, task));
+            }
+        }
+        m.levels.borrow_mut().retain(|k| tasks.keys().any(|t| *t == k));
     }
 
     fn move_focus(&self, delta: i32) {
@@ -327,6 +516,8 @@ impl App {
                 Quality::ALL.iter().position(|&q| q == s.quality).unwrap_or(0),
                 Quality::ALL.len(),
             ),
+            Row::System => (self.sound_position(row, &s.system), self.sound_devices(row).len() + 2),
+            Row::Mic => (self.sound_position(row, &s.mic), self.sound_devices(row).len() + 2),
         }
     }
 
@@ -342,6 +533,8 @@ impl App {
             Row::Resolution => st.height = resolutions.get(index).and_then(|r| r.height),
             Row::FrameRate => st.fps = rates.get(index).copied().unwrap_or(effective.fps),
             Row::Quality => st.quality = Quality::ALL.get(index).copied().unwrap_or(effective.quality),
+            Row::System => st.system = self.sound_pick(row, index),
+            Row::Mic => st.mic = self.sound_pick(row, index),
         }
         drop(st);
         self.render();
@@ -365,9 +558,7 @@ impl App {
         let s = self.settings();
         self.render_focus();
         for (i, (row, w)) in Row::ALL.iter().zip(&self.rows).enumerate() {
-            while let Some(child) = w.choices.first_child() {
-                w.choices.remove(&child);
-            }
+            w.choices.remove_all();
             let (current, _) = self.position(*row);
             let items: Vec<(String, Option<String>)> = match row {
                 Row::Output if self.monitors.is_empty() => vec![("screen".into(), None)],
@@ -386,7 +577,33 @@ impl App {
                     .iter()
                     .map(|q| (q.name().into(), Some(q.hint().into())))
                     .collect(),
+                Row::System | Row::Mic => {
+                    let devices = self.sound_devices(*row);
+                    let what = if *row == Row::System { "output" } else { "input" };
+                    let default = devices
+                        .iter()
+                        .find(|d| d.default)
+                        .map_or(String::new(), |d| format!(": {}", d.description));
+                    [
+                        ("off".to_owned(), None),
+                        (
+                            "default".to_owned(),
+                            Some(format!("Whatever the default {what} is{default}")),
+                        ),
+                    ]
+                    .into_iter()
+                    .chain(
+                        audio::short_names(devices)
+                            .into_iter()
+                            .zip(devices)
+                            .map(|(short, d)| (short, Some(d.description.clone()))),
+                    )
+                    .collect()
+                }
             };
+            if let Some(bar) = &w.level {
+                set_class(&bar.track, "off", current == 0);
+            }
             for (j, (text, tooltip)) in items.into_iter().enumerate() {
                 let choice = label(&text, &["choice"]);
                 set_class(&choice, "active", j == current);
@@ -420,11 +637,20 @@ impl App {
         };
         self.subtitle.set_text(&subtitle);
         let size = settings::size_label(self.monitor(), s.height);
+        let sound: Vec<&str> = [("system", s.system.is_on()), ("mic", s.mic.is_on())]
+            .into_iter()
+            .filter_map(|(n, on)| on.then_some(n))
+            .collect();
+        let sound = match sound.as_slice() {
+            [] => "no sound".to_owned(),
+            names => names.join(" + "),
+        };
         self.status.set_text(&format!(
-            "{size} · {} fps · {} → {}",
+            "{size} · {} fps · {} · {sound} → {}",
             s.fps,
             s.quality.name(),
             paths::tilde(&self.dir)
         ));
+        self.sync_meters();
     }
 }

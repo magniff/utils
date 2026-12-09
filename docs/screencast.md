@@ -3,8 +3,8 @@
 A small, rofi-style screen recorder for Hyprland (and other wlroots compositors), written in Rust.
 A sibling of [airhub](airhub.md) and [soundmanager](soundmanager.md).
 
-Pick an output, a resolution, a frame rate and a quality, press `Enter`, and it records the screen to an
-H.264 MP4 in `~/Videos`. Run it again (or click the bar icon) to stop.
+Pick an output, a resolution, a frame rate, a quality and the sound to record along (the system's,
+a microphone's, both or none), press `Enter`, and it records the screen to an H.264 MP4 in `~/Videos`. Run it again (or click the bar icon) to stop.
 
 ```
  Screencast                                   H.264 · MP4
@@ -14,19 +14,32 @@ H.264 MP4 in `~/Videos`. Run it again (or click the bar icon) to stop.
    Resolution   [3840×2160]  2560×1440  1920×1080  1280×720
    Frame rate    30 fps  [60 fps]  120 fps
    Quality       compact  [balanced]  high
+   System sound  off  [default]  Flock Safety  Speakers  Front Headphones   ▬▬▬▬───
+   Microphone    off  default  [Microphone]  Line Input  Flock Safety      ▬───────
 
  ┌────────────────────────────────────────────────────────┐
  │ ●  Start recording                               Enter │
  └────────────────────────────────────────────────────────┘
- 3840×2160 · 60 fps · balanced → ~/Videos   ↑↓ select · ←→ change
+ 3840×2160 · 60 fps · balanced · system + mic → ~/Videos   ↑↓ select · ←→ change
 ```
 
 ## Features
 
-- **Four settings, remembered:** the output, the resolution (native or scaled down to
+- **Six settings, remembered:** the output, the resolution (native or scaled down to
   1440p / 1080p / 720p, keeping the aspect ratio), the frame rate (30 / 60 / 120 fps, up to the
-  monitor's refresh rate) and the quality. The last choices are kept in
+  monitor's refresh rate), the quality, and the sound. The last choices are kept in
   `~/.local/state/screencast/settings`.
+- **Sound, optional:** *System sound* records what an output plays (through its monitor), and
+  *Microphone* an input; each is off, *default* (whatever the default device is when the recording
+  starts) or a device by name (the default, should it be gone). Device names drop the words they
+  share with another device on the list ("USB Audio Speakers" shows as "Speakers"); the full name is
+  the tooltip. Each row has a live meter of what it would record, the same meter as
+  [soundmanager](soundmanager.md)'s. Sound is AAC, in the same MP4. One source is recorded
+  straight; both are mixed first, in a sink of screencast's own that nothing plays ("Screencast-mix",
+  a null sink with a loopback from each into it), which is there only while the recording lasts.
+  The trimmer plays the sound along and keeps it in the cut. The sound stays in step with the
+  picture when the machine is busy: wf-recorder is given a buffer of seconds, not its usual 85 ms,
+  so a stall delays the sound instead of losing some of it (which would put the rest early).
 - **Quality:** constant quality, so a still desktop takes little and motion takes what it needs.
   Measured on busy 4K 60 fps footage (a game video playing on the desktop):
 
@@ -165,4 +178,6 @@ on top of it (or the file given with `--style`), and that file is reloaded live 
 - **wf-recorder** (`pacman -S wf-recorder`), which does the capturing, and **ffmpeg**.
 - **GTK 4** (≥ 4.12) and **gtk4-layer-shell**.
 - **hyprctl**, to list the monitors. Without it, wf-recorder picks the output.
+- For sound: **pactl** and **parec** (`pacman -S libpulse`) on PulseAudio or PipeWire's
+  pipewire-pulse, to list the devices, meter them and mix two of them.
 - **notify-send** (optional), for the notifications.
