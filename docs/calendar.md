@@ -65,11 +65,9 @@ replaces the clock's tooltip, and a `format-alt` would also toggle on the same c
 
 ### Hyprland
 
-The window's layer-shell namespace is `calendar`; it pops in like the other utilities:
-
-```lua
-hl.layer_rule({ name = "calendar", match = { namespace = "calendar" }, animation = "popin 90%" })
-```
+The window's layer-shell namespace is `calendar` (and `calendar-catcher` for the transparent
+surface that takes the clicks outside it). For it to appear at once, like the other utilities,
+leave both out of the layer animations; see the [README](../README.md).
 
 ## Theming
 

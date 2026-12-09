@@ -114,18 +114,12 @@ bind = $mainMod SHIFT, P, exec, ~/.local/bin/screencast
 exec-once = ~/.local/bin/screencast --bar-icon
 ```
 
-To make it pop in like the other panels, give the namespace an animation (the blur behind it
-comes from the app's CSS, `backdrop-filter` on `.root`):
+For it to appear at once, like the other panels, leave it (and `screencast-catcher`, the
+transparent surface that takes the clicks outside it) out of the layer animations; see the
+[README](../README.md). The blur behind it comes from the app's CSS, `backdrop-filter` on `.root`.
 
-```ini
-layerrule = animation popin 90%, match:namespace screencast
-```
-
-or, with a Lua config:
-
-```lua
-hl.layer_rule({ name = "screencast", match = { namespace = "screencast" }, animation = "popin 90%" })
-```
+The settings panel is drawn in software, which puts it up sooner; the stop panel and the trimmer
+after it use the GPU, for the video.
 
 ### Waybar
 

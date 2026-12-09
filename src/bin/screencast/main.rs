@@ -64,8 +64,6 @@ enum Action {
 }
 
 fn main() -> anyhow::Result<ExitCode> {
-    // The trimmer plays the recording back: video wants the GPU.
-    gui::use_renderer(gui::Renderer::Gpu);
     let mut cli = Cli::new(PROGRAM, USAGE);
     let mut action = Action::Toggle;
     let mut dir = None;
@@ -101,6 +99,13 @@ fn main() -> anyhow::Result<ExitCode> {
         Acquired::Busy(pid) => Some(pid),
         Acquired::Mine(_) => None,
     };
+    // A click while recording brings up the stop panel and then the
+    // trimmer, which plays the recording back: video wants the GPU. The
+    // settings panel doesn't, and software draws its first frame sooner.
+    gui::use_renderer(match (action, recording) {
+        (Action::Toggle, Some(_)) => gui::Renderer::Gpu,
+        _ => gui::Renderer::Software,
+    });
     match (action, recording) {
         (Action::Stop, Some(pid)) => {
             runtime::signal(pid, libc::SIGINT);
