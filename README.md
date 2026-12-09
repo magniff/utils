@@ -38,6 +38,19 @@ Each program is a `Program { name, css }`. Its name is the binary, the window's 
 layer-shell namespace (for Hyprland layer rules) and its directory under `$XDG_CONFIG_HOME` and
 `$XDG_RUNTIME_DIR`. `css` is its own stylesheet, loaded on top of `style/base.css`.
 
+A panel's window is only the panel's size, centred by the compositor; a click outside it lands on a
+second, transparent layer surface over the rest of the screen (namespace `<name>-catcher`), put up
+just after the panel's first frame, so painting it doesn't hold the panel up. For the panels to
+appear the moment they're clicked, leave both out of Hyprland's layer animations:
+
+```ini
+layerrule {
+    name = utils_no_anim
+    no_anim = on
+    match:namespace = ^(airhub|soundmanager|calendar|screencast)(-catcher)?$
+}
+```
+
 Only one panel is open at a time: opening one closes any other (each open panel holds a lock in
 `$XDG_RUNTIME_DIR/utils`, and a new one sends the others the SIGTERM that closes them like Esc).
 

@@ -10,8 +10,10 @@
  *   <program> --dump-css > ~/.config/<program>/style.css
  *
  * Every window is window.app.<program> (window.app.airhub, …), a
- * transparent surface covering the screen; box.backdrop fills it, with the
- * panel, .root, in the middle. A click on the backdrop closes the window.
+ * transparent surface the panel's size; box.backdrop fills it, with the
+ * panel, .root, in the middle. A click outside the panel closes the window:
+ * on the backdrop, or on window.catcher, a transparent surface over the
+ * rest of the screen.
  *
  * GTK's inspector is handy while theming:  GTK_DEBUG=interactive <program>
  */
@@ -31,6 +33,12 @@
 window.app,
 .backdrop {
   background: transparent;
+}
+
+/* As good as transparent; but GTK puts up nothing at all for a window it
+ * has nothing to draw in, so it can't be wholly so. */
+window.catcher {
+  background: rgba(0, 0, 0, 0.004);
 }
 
 /* The panel. The margin leaves room for its shadow. */

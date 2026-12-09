@@ -35,7 +35,7 @@ pub enum Renderer {
 /// Pick the renderer (see [`Renderer`]); an explicit `GSK_RENDERER` in the
 /// environment still wins.
 ///
-/// Call it first thing in `main`, before any other thread exists (setting
+/// Call it early in `main`, before any other thread exists (setting
 /// the environment isn't thread-safe).
 pub fn use_renderer(renderer: Renderer) {
     trace("main");
@@ -179,12 +179,18 @@ fn take_the_screen(program: Program) -> Option<Lock> {
     mine
 }
 
-/// An overlay surface, like rofi: it covers the screen (but not the bar, so
-/// its icon still toggles), transparent but for the panel in the middle, and
-/// grabs the keyboard while open; a click outside the panel closes it (see
-/// [`set_content`]). Its CSS classes are `app` and the program's name, and
-/// so is its layer-shell namespace (for Hyprland's layer rules). Without
-/// wlr-layer-shell, a plain undecorated window.
+/// An overlay surface, like rofi: the panel, centred on the screen (but not
+/// over the bar, so its icon still toggles), grabbing the keyboard while
+/// open; a click outside the panel closes it. Its CSS classes are `app` and
+/// the program's name, and so is its layer-shell namespace (for Hyprland's
+/// layer rules). Without wlr-layer-shell, a plain undecorated window.
+///
+/// The surface is only the panel's size: a transparent one covering the
+/// screen would have to be painted whole before anything shows, which on a
+/// 4K screen is a good part of the wait after the click. The clicks outside
+/// are caught by a second, transparent surface over the rest of the screen
+/// (`<program>-catcher`), put up once the panel is on screen (see
+/// [`catch_clicks_outside`]).
 pub fn window(gapp: &gtk::Application, program: Program, title: &str) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder()
         .application(gapp)
@@ -199,20 +205,161 @@ pub fn window(gapp: &gtk::Application, program: Program, title: &str) -> gtk::Ap
         window.set_namespace(Some(program.name));
         window.set_layer(Layer::Overlay);
         window.set_keyboard_mode(KeyboardMode::Exclusive);
-        // The compositor sizes it (to the screen): a window that isn't
-        // resizable would keep to the panel's size instead.
-        window.set_resizable(true);
-        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
-            window.set_anchor(edge, true);
-        }
+        // Anchored to no edge, the compositor centres it, at the size the
+        // panel asks for (it isn't resizable).
+        catch_clicks_outside(&window, program);
     }
     window
 }
 
-/// Show `panel` in `window`: centred on a transparent `.backdrop` that fills
-/// the rest of the screen, where a click (pressed and released outside the
+/// Once `panel`'s window has drawn its first frame, cover the rest of the
+/// screen with a transparent layer surface that closes it on a click (pressed
+/// and released there). It sits above the panel, being mapped after it, so
+/// its input region leaves a hole where the panel is, kept in step with
+/// both sizes. It goes when the panel's window does.
+fn catch_clicks_outside(panel: &gtk::ApplicationWindow, program: Program) {
+    let catcher: Rc<RefCell<Option<gtk::Window>>> = Rc::default();
+    let gone = Rc::new(Cell::new(false));
+    {
+        let (catcher, gone) = (catcher.clone(), gone.clone());
+        panel.connect_unmap(move |_| {
+            gone.set(true);
+            if let Some(c) = catcher.take() {
+                c.destroy();
+            }
+        });
+    }
+    panel.connect_realize(move |panel| {
+        let Some(clock) = panel.frame_clock() else {
+            return;
+        };
+        let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let id = {
+            let (panel, catcher, gone, handler) = (panel.downgrade(), catcher.clone(), gone.clone(), handler.clone());
+            clock.connect_after_paint(move |clock| {
+                if let Some(id) = handler.take() {
+                    clock.disconnect(id);
+                }
+                // After the frame has gone out, not while it's being made.
+                let (panel, catcher, gone) = (panel.clone(), catcher.clone(), gone.clone());
+                glib::idle_add_local_once(move || {
+                    if let Some(panel) = panel.upgrade()
+                        && !gone.get()
+                    {
+                        catcher.replace(Some(catcher_window(&panel, program)));
+                        trace("catcher up");
+                    }
+                });
+            })
+        };
+        handler.set(Some(id));
+    });
+}
+
+fn catcher_window(panel: &gtk::ApplicationWindow, program: Program) -> gtk::Window {
+    // Not one of the app's windows: the app ends when the panel goes.
+    let catcher = gtk::Window::builder().decorated(false).build();
+    catcher.add_css_class("catcher");
+    catcher.init_layer_shell();
+    catcher.set_namespace(Some(&format!("{}-catcher", program.name)));
+    catcher.set_layer(Layer::Overlay);
+    catcher.set_keyboard_mode(KeyboardMode::None);
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        catcher.set_anchor(edge, true);
+    }
+    let area = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    catcher.set_child(Some(&area));
+
+    // Where the panel is, in the catcher's coordinates: both are laid out in
+    // the same area of the screen, the panel centred in it.
+    let hole = {
+        let (panel, catcher) = (panel.downgrade(), catcher.downgrade());
+        move || -> Option<gtk::cairo::RectangleInt> {
+            let (panel, catcher) = (panel.upgrade()?, catcher.upgrade()?);
+            let (pw, ph) = (panel.width(), panel.height());
+            let (cw, ch) = (catcher.width(), catcher.height());
+            Some(gtk::cairo::RectangleInt::new((cw - pw) / 2, (ch - ph) / 2, pw, ph))
+        }
+    };
+    // Setting the input region commits the surface, so only when it changes
+    // (a commit brings another layout, which would set it again).
+    let last: Rc<Cell<Option<(i32, i32, gtk::cairo::RectangleInt)>>> = Rc::default();
+    let update = {
+        let (hole, catcher) = (hole.clone(), catcher.downgrade());
+        move || {
+            let (Some(catcher), Some(hole)) = (catcher.upgrade(), hole()) else {
+                return;
+            };
+            let Some(surface) = catcher.surface() else {
+                return;
+            };
+            let (w, h) = (catcher.width(), catcher.height());
+            let key = (w, h, hole);
+            if w <= 0 || h <= 0 || last.replace(Some(key)) == Some(key) {
+                return;
+            }
+            let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(0, 0, w, h));
+            if region.subtract_rectangle(&hole).is_ok() {
+                surface.set_input_region(&region);
+            }
+        }
+    };
+    let update = Rc::new(update);
+    let follow = |w: &gtk::Window, update: Rc<dyn Fn()>| {
+        let watch = move |w: &gtk::Window| {
+            if let Some(surface) = w.surface() {
+                let update = update.clone();
+                // Once the layout is done, when the widths are up to date.
+                surface.connect_layout(move |_, _, _| {
+                    let update = update.clone();
+                    glib::idle_add_local_once(move || update());
+                });
+            }
+        };
+        if w.is_realized() {
+            watch(w);
+        } else {
+            w.connect_realize(watch);
+        }
+    };
+    follow(&catcher, update.clone());
+    follow(panel.upcast_ref(), update.clone());
+
+    let click = gtk::GestureClick::new();
+    click.set_button(0);
+    let pressed = Rc::new(Cell::new(false));
+    let outside = move |x: f64, y: f64| {
+        hole().is_some_and(|h| {
+            let (x, y) = (x as i32, y as i32);
+            !(x >= h.x() && x < h.x() + h.width() && y >= h.y() && y < h.y() + h.height())
+        })
+    };
+    {
+        let (outside, pressed) = (outside.clone(), pressed.clone());
+        click.connect_pressed(move |_, _, x, y| pressed.set(outside(x, y)));
+    }
+    let panel_ref = panel.downgrade();
+    click.connect_released(move |_, _, x, y| {
+        if pressed.replace(false)
+            && outside(x, y)
+            && let Some(panel) = panel_ref.upgrade()
+        {
+            panel.close();
+        }
+    });
+    area.add_controller(click);
+    catcher.present();
+    update();
+    catcher
+}
+
+/// Show `panel` in `window`, on a transparent `.backdrop` (the room around
+/// it for its shadow), where a click (pressed and released outside the
 /// panel, so a drag that strays out doesn't count) closes the window, as Esc
-/// does. Can be called again to swap the panel.
+/// does, like one on the rest of the screen. Can be called again to swap the
+/// panel.
 pub fn set_content(window: &gtk::ApplicationWindow, panel: &impl IsA<gtk::Widget>) {
     set_content_at(window, panel, gtk::Align::Center, gtk::Align::Center);
 }
