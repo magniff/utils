@@ -37,7 +37,9 @@ a microphone's, both or none), press `Enter`, and it records the screen to an H.
   [soundmanager](soundmanager.md)'s. Sound is AAC, in the same MP4. One source is recorded
   straight; both are mixed first, in a sink of screencast's own that nothing plays ("Screencast-mix",
   a null sink with a loopback from each into it), which is there only while the recording lasts.
-  The trimmer plays the sound along and keeps it in the cut.
+  The trimmer plays the sound along and keeps it in the cut. The sound stays in step with the
+  picture when the machine is busy: wf-recorder is given a buffer of seconds, not its usual 85 ms,
+  so a stall delays the sound instead of losing some of it (which would put the rest early).
 - **Quality:** constant quality, so a still desktop takes little and motion takes what it needs.
   Measured on busy 4K 60 fps footage (a game video playing on the desktop):
 

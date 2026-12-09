@@ -27,6 +27,13 @@ const TICK: Duration = Duration::from_millis(100);
 const BLINK: Duration = Duration::from_secs(1);
 /// How long wf-recorder may take to finish the file once asked to stop.
 const FINISH: Duration = Duration::from_secs(20);
+/// wf-recorder reads sound through a buffer of about 85 ms, and stamps it
+/// by counting samples, so a stall longer than that (an encoder busy under
+/// load) loses sound and puts the rest of it early: it drifts ahead of the
+/// picture. With `PULSE_LATENCY_MSEC` set, libpulse asks for the largest
+/// buffer the server allows (seconds) and only this much latency, so a stall
+/// holds the sound back instead and nothing is lost.
+const SOUND_LATENCY_MS: &str = "20";
 
 pub struct Plan {
     pub output: Option<String>,
@@ -192,7 +199,9 @@ pub fn run(plan: Plan, bar: &Bar, _lock: Lock) -> Result<()> {
         }
     };
     if let Some(c) = &_capture {
-        cmd.arg(format!("--audio={}", c.source())).args(["-C", "aac"]);
+        cmd.arg(format!("--audio={}", c.source()))
+            .args(["-C", "aac"])
+            .env("PULSE_LATENCY_MSEC", SOUND_LATENCY_MS);
     }
     let mut child = match cmd.spawn() {
         Ok(child) => child,
